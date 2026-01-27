@@ -23,7 +23,7 @@ class SheinScraper:
         self.page: Optional[Page] = None
         self.is_logged_in = False
     
-    def _random_delay(self, min_sec: float = None, max_sec: float = None) -> None:
+    def _random_delay(self, min_sec: Optional[float] = None, max_sec: Optional[float] = None) -> None:
         """Add a human-like random delay."""
         min_sec = min_sec or config.DEFAULT_WAIT_MIN
         max_sec = max_sec or config.DEFAULT_WAIT_MAX
