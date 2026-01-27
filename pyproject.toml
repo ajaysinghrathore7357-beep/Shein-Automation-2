@@ -1,0 +1,11 @@
+[project]
+name = "repl-nix-workspace"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.11"
+dependencies = [
+    "apscheduler>=3.11.2",
+    "playwright>=1.57.0",
+    "python-telegram-bot>=22.6",
+    "sqlite-utils>=3.39",
+]
