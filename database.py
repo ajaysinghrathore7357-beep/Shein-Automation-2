@@ -62,23 +62,39 @@ def init_db() -> None:
 def save_result(product_url: str, pincode: str, source_url: str) -> bool:
     """
     Save a deliverable result to the database.
-    Returns True if this is a new entry, False if it already exists.
+    Returns True if this is a NEW entry (should notify), False if it already exists.
+    Uses explicit check to avoid SQLite UPSERT ambiguity.
     """
     conn = get_connection()
     cursor = conn.cursor()
     
     try:
+        # First check if this combination already exists
         cursor.execute("""
-            INSERT INTO deliveries (product_url, pincode, source_url, last_checked, notified)
-            VALUES (?, ?, ?, ?, 0)
-            ON CONFLICT(product_url, pincode, source_url) 
-            DO UPDATE SET last_checked = excluded.last_checked
-        """, (product_url, pincode, source_url, datetime.now()))
+            SELECT id, notified FROM deliveries 
+            WHERE product_url = ? AND pincode = ? AND source_url = ?
+        """, (product_url, pincode, source_url))
         
-        # Check if this was an insert or update
-        is_new = cursor.rowcount > 0 and cursor.lastrowid is not None
-        conn.commit()
-        return is_new
+        existing = cursor.fetchone()
+        
+        if existing is None:
+            # New entry - insert with notified=0
+            cursor.execute("""
+                INSERT INTO deliveries (product_url, pincode, source_url, last_checked, notified)
+                VALUES (?, ?, ?, ?, 0)
+            """, (product_url, pincode, source_url, datetime.now()))
+            conn.commit()
+            print(f"[DB] New deliverable saved: {pincode}")
+            return True  # This is new, should notify
+        else:
+            # Already exists - just update timestamp, don't change notified flag
+            cursor.execute("""
+                UPDATE deliveries SET last_checked = ?
+                WHERE product_url = ? AND pincode = ? AND source_url = ?
+            """, (datetime.now(), product_url, pincode, source_url))
+            conn.commit()
+            return False  # Already notified before
+            
     except Exception as e:
         print(f"[DB] Error saving result: {e}")
         return False
