@@ -49,37 +49,51 @@ def get_user_id(update: Update) -> str:
     return str(update.effective_chat.id)
 
 
-def fetch_stock_count_via_api(gender: str, cookies: str) -> int:
+def fetch_stock_count_with_playwright(gender: str) -> int:
     """
-    Fetch the total available stock count from SHEIN API for a gender category.
-    Uses the category API endpoint with proper authentication.
+    Fetch the total available stock count from SHEIN using Playwright browser.
+    Uses headless browser to bypass CDN protection.
     """
-    api_url = f"https://www.sheinindia.in/api/category/sverse-5939-37961?fields=SITE&currentPage=0&pageSize=40&format=json&query=%3Arelevance%3Agenderfilter%3A{gender}&gridColumns=2&segmentIds=16%2C19%2C10&customerType=New&facets=genderfilter%3A{gender}&includeUnratedProducts=false&customertype=New&advfilter=true&platform=Desktop&showAdsOnNextPage=false&is_ads_enable_plp=true&displayRatings=true&segmentIds=&store=shein"
+    from playwright.sync_api import sync_playwright
+    import re
     
-    headers = {
-        'Accept': 'application/json',
-        'Referer': 'https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance&gridColumns=2&segmentIds=16%2C19%2C10&customerType=New&includeUnratedProducts=false&customertype=New',
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
-        'sec-ch-ua': '"Chromium";v="137", "Not/A)Brand";v="24"',
-        'sec-ch-ua-mobile': '?1',
-        'sec-ch-ua-platform': '"Android"',
-        'X-TENANT-ID': 'SHEIN',
-        'Cookie': cookies,
-    }
+    url = f"https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3A{gender}&gridColumns=2&segmentIds=16%2C19%2C10&customerType=New&includeUnratedProducts=false&customertype=New"
     
     try:
-        print(f"[STATUS] Fetching {gender} count via API...")
-        response = requests.get(api_url, headers=headers, timeout=30)
+        print(f"[STATUS] Fetching {gender} count via Playwright...")
         
-        if response.status_code == 200:
-            data = response.json()
-            pagination = data.get('pagination', {})
-            total = pagination.get('totalNumberOfResults', 0)
-            print(f"[STATUS] {gender}: {total} products (API)")
-            return total
-        else:
-            print(f"[STATUS] API returned {response.status_code} for {gender}")
-            return 0
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                headless=True,
+                executable_path="/nix/store/zi4f80l169xlmivz8vja8wlphq74qqk0-chromium-130.0.6723.91/bin/chromium",
+                args=['--no-sandbox', '--disable-dev-shm-usage']
+            )
+            
+            context = browser.new_context(
+                user_agent='Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+                viewport={'width': 390, 'height': 844}
+            )
+            
+            page = context.new_page()
+            page.goto(url, wait_until='networkidle', timeout=30000)
+            page.wait_for_timeout(2000)
+            
+            count = 0
+            count_element = page.query_selector('span.count, .product-count, [class*="count"]')
+            if count_element:
+                text = count_element.inner_text()
+                match = re.search(r'(\d+)', text)
+                if match:
+                    count = int(match.group(1))
+            
+            if count == 0:
+                products = page.query_selector_all('a[href*="/product/"]')
+                count = len(products)
+            
+            browser.close()
+            print(f"[STATUS] {gender}: {count} products (Playwright)")
+            return count
+            
     except Exception as e:
         print(f"[STATUS] Error fetching {gender} count: {e}")
         return 0
@@ -143,25 +157,15 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /status command - Show MEN/WOMEN stock counts using API."""
+    """Handle /status command - Show MEN/WOMEN stock counts using Playwright."""
     if not is_authorized(update):
         return
     
-    user_id = get_user_id(update)
-    cookies = user_database.get_auth_cookies(user_id)
-    
-    if not cookies:
-        await update.message.reply_text(
-            "No auth cookies set. Use /settoken to set your SHEIN cookies first.\n\n"
-            "This is needed to fetch accurate stock counts via API."
-        )
-        return
-    
-    await update.message.reply_text("Fetching stock counts via API...")
+    await update.message.reply_text("Fetching stock counts (this may take ~30 seconds)...")
     
     loop = asyncio.get_event_loop()
-    men_count = await loop.run_in_executor(None, fetch_stock_count_via_api, "Men", cookies)
-    women_count = await loop.run_in_executor(None, fetch_stock_count_via_api, "Women", cookies)
+    men_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Men")
+    women_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Women")
     
     status_text = (
         "SHEIN Verse Stock Status\n\n"
