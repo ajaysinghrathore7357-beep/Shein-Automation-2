@@ -52,45 +52,58 @@ def get_user_id(update: Update) -> str:
 def fetch_stock_count_with_playwright(gender: str) -> int:
     """
     Fetch the total available stock count from SHEIN using Playwright browser.
-    Uses headless browser to bypass CDN protection.
+    Uses persistent browser context to bypass CDN protection.
     """
     from playwright.sync_api import sync_playwright
     import re
     
     url = f"https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3A{gender}&gridColumns=2&segmentIds=16%2C19%2C10&customerType=New&includeUnratedProducts=false&customertype=New"
+    browser_dir = "./browser_data"
+    chromium_path = "/nix/store/qa9cnw4v5xkxyip6mb9kxqfq1z4x2dx1-chromium-138.0.7204.100/bin/chromium"
     
     try:
         print(f"[STATUS] Fetching {gender} count via Playwright...")
         
+        # Clean up stale locks
+        import os
+        for lock in ['SingletonLock', 'SingletonCookie', 'SingletonSocket']:
+            lock_path = os.path.join(browser_dir, lock)
+            if os.path.exists(lock_path):
+                try:
+                    os.remove(lock_path)
+                except:
+                    pass
+        
         with sync_playwright() as p:
-            browser = p.chromium.launch(
+            # Use persistent context like scraper does
+            context = p.chromium.launch_persistent_context(
+                user_data_dir=browser_dir,
+                executable_path=chromium_path,
                 headless=True,
-                executable_path="/nix/store/zi4f80l169xlmivz8vja8wlphq74qqk0-chromium-130.0.6723.91/bin/chromium",
-                args=['--no-sandbox', '--disable-dev-shm-usage']
-            )
-            
-            context = browser.new_context(
-                user_agent='Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
-                viewport={'width': 390, 'height': 844}
+                viewport={'width': 1280, 'height': 800},
+                user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                locale='en-IN',
+                timezone_id='Asia/Kolkata',
+                args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
             )
             
             page = context.new_page()
-            page.goto(url, wait_until='networkidle', timeout=30000)
-            page.wait_for_timeout(2000)
+            page.goto(url, wait_until='networkidle', timeout=60000)
+            page.wait_for_timeout(3000)
             
             count = 0
-            count_element = page.query_selector('span.count, .product-count, [class*="count"]')
-            if count_element:
-                text = count_element.inner_text()
-                match = re.search(r'(\d+)', text)
-                if match:
-                    count = int(match.group(1))
-            
-            if count == 0:
-                products = page.query_selector_all('a[href*="/product/"]')
+            # Count product links on page
+            products = page.query_selector_all('a[href*="/product/"]')
+            if products:
                 count = len(products)
             
-            browser.close()
+            # Also look for total count text
+            body_text = page.inner_text('body')
+            match = re.search(r'(\d+)\s*(?:products?|items?|results?)', body_text, re.IGNORECASE)
+            if match:
+                count = int(match.group(1))
+            
+            context.close()
             print(f"[STATUS] {gender}: {count} products (Playwright)")
             return count
             
@@ -161,11 +174,28 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
         return
     
-    await update.message.reply_text("Fetching stock counts (this may take ~30 seconds)...")
+    global global_check_lock
     
-    loop = asyncio.get_event_loop()
-    men_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Men")
-    women_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Women")
+    # Check if a check is in progress
+    if global_check_lock.locked():
+        await update.message.reply_text(
+            "A check is currently in progress. Please wait and try again in a minute."
+        )
+        return
+    
+    await update.message.reply_text("Fetching stock counts (this may take ~60 seconds)...")
+    
+    async with global_check_lock:
+        loop = asyncio.get_event_loop()
+        men_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Men")
+        women_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Women")
+    
+    if men_count == 0 and women_count == 0:
+        await update.message.reply_text(
+            "Could not fetch stock counts. The browser may be blocked.\n"
+            "Try again later or use /check to run a product check instead."
+        )
+        return
     
     status_text = (
         "SHEIN Verse Stock Status\n\n"
