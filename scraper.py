@@ -3,6 +3,7 @@ Playwright Scraper for SHEIN Verse Product Availability.
 
 This module handles browser automation to check product availability
 and delivery options for specified pincodes.
+Reads pincodes and URL dynamically from the database.
 """
 import os
 import time
@@ -380,21 +381,31 @@ class SheinScraper:
         
         return deliverable_pincodes
     
-    def run_check(self, filtered_url: str = None, pincodes: List[str] = None) -> int:
+    def run_check(self) -> int:
         """
         Run a full availability check.
+        Reads pincodes and URL from database dynamically.
         Returns the number of new deliverable products found.
         """
-        filtered_url = filtered_url or config.FILTERED_URL
-        pincodes = pincodes or config.PINCODES_TO_CHECK
+        # Get configuration from database
+        filtered_url = database.get_filtered_url()
+        pincodes = database.get_pincodes()
+        
+        # Safety checks
+        if not filtered_url:
+            print("[SCRAPER] No URL configured - skipping run")
+            return 0
         
         if not pincodes:
-            print("[SCRAPER] No pincodes configured!")
-            return 0
+            print("[SCRAPER] No pincodes configured - skipping delivery checks")
+            # Still collect products but skip pincode checks
         
         print("\n" + "="*50)
         print("STARTING SHEIN AVAILABILITY CHECK")
-        print(f"Checking {len(pincodes)} pincodes: {', '.join(pincodes)}")
+        if pincodes:
+            print(f"Checking {len(pincodes)} pincodes: {', '.join(pincodes)}")
+        else:
+            print("No pincodes configured - product discovery only")
         print("="*50 + "\n")
         
         # Collect product links
@@ -402,6 +413,7 @@ class SheinScraper:
         
         if not all_products:
             print("[SCRAPER] No products found")
+            database.set_last_check_time()
             return 0
         
         # Filter out already seen products
@@ -414,6 +426,15 @@ class SheinScraper:
         
         if not new_products:
             print("[SCRAPER] No new products to check")
+            database.set_last_check_time()
+            return 0
+        
+        # If no pincodes, just mark products as seen
+        if not pincodes:
+            for product_url in new_products:
+                database.mark_seen(product_url, filtered_url)
+            print(f"[SCRAPER] Marked {len(new_products)} products as seen (no pincode checks)")
+            database.set_last_check_time()
             return 0
         
         # Process each new product
@@ -426,6 +447,9 @@ class SheinScraper:
             # Human-like pause between products
             if i < len(new_products):
                 self._random_delay(2, 4)
+        
+        # Update last check time
+        database.set_last_check_time()
         
         print(f"\n[SCRAPER] Check complete. {total_deliverable} deliverable matches found.")
         return total_deliverable

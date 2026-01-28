@@ -1,7 +1,8 @@
 """
 SQLite Database Module for SHEIN Verse Product Monitor.
 
-Handles storage of delivery results and seen products tracking.
+Handles storage of delivery results, seen products tracking,
+pincodes management, and settings persistence.
 """
 import sqlite3
 from datetime import datetime, timedelta
@@ -43,6 +44,23 @@ def init_db() -> None:
         )
     """)
     
+    # Table for pincodes (user-configurable)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS pincodes (
+            pincode TEXT PRIMARY KEY,
+            added_at TIMESTAMP NOT NULL
+        )
+    """)
+    
+    # Table for settings (key-value storage)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT,
+            updated_at TIMESTAMP NOT NULL
+        )
+    """)
+    
     # Index for faster queries
     cursor.execute("""
         CREATE INDEX IF NOT EXISTS idx_deliveries_notified 
@@ -58,6 +76,160 @@ def init_db() -> None:
     conn.close()
     print("[DB] Database initialized successfully")
 
+
+# ============================================================
+# PINCODE MANAGEMENT FUNCTIONS
+# ============================================================
+
+def add_pincodes(pincodes: List[str]) -> List[str]:
+    """
+    Add one or more pincodes to the database.
+    Returns list of successfully added pincodes (ignores duplicates).
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    added = []
+    
+    for pincode in pincodes:
+        try:
+            cursor.execute("""
+                INSERT OR IGNORE INTO pincodes (pincode, added_at)
+                VALUES (?, ?)
+            """, (pincode, datetime.now()))
+            if cursor.rowcount > 0:
+                added.append(pincode)
+        except Exception as e:
+            print(f"[DB] Error adding pincode {pincode}: {e}")
+    
+    conn.commit()
+    conn.close()
+    return added
+
+
+def remove_pincodes(pincodes: List[str]) -> List[str]:
+    """
+    Remove one or more pincodes from the database.
+    Returns list of removed pincodes (ignores non-existing).
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    removed = []
+    
+    for pincode in pincodes:
+        try:
+            cursor.execute("""
+                DELETE FROM pincodes WHERE pincode = ?
+            """, (pincode,))
+            if cursor.rowcount > 0:
+                removed.append(pincode)
+        except Exception as e:
+            print(f"[DB] Error removing pincode {pincode}: {e}")
+    
+    conn.commit()
+    conn.close()
+    return removed
+
+
+def get_pincodes() -> List[str]:
+    """
+    Get all configured pincodes from the database.
+    Returns sorted list of pincodes.
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        SELECT pincode FROM pincodes ORDER BY pincode ASC
+    """)
+    
+    pincodes = [row['pincode'] for row in cursor.fetchall()]
+    conn.close()
+    return pincodes
+
+
+def get_pincode_count() -> int:
+    """Get the total number of configured pincodes."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    
+    cursor.execute("SELECT COUNT(*) as count FROM pincodes")
+    count = cursor.fetchone()['count']
+    conn.close()
+    return count
+
+
+# ============================================================
+# SETTINGS MANAGEMENT FUNCTIONS
+# ============================================================
+
+def set_setting(key: str, value: str) -> bool:
+    """
+    Set a setting value in the database.
+    Creates or updates the setting.
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    
+    try:
+        cursor.execute("""
+            INSERT INTO settings (key, value, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at
+        """, (key, value, datetime.now()))
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"[DB] Error setting {key}: {e}")
+        return False
+    finally:
+        conn.close()
+
+
+def get_setting(key: str, default: str = None) -> Optional[str]:
+    """
+    Get a setting value from the database.
+    Returns default if not found.
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        SELECT value FROM settings WHERE key = ?
+    """, (key,))
+    
+    row = cursor.fetchone()
+    conn.close()
+    
+    if row:
+        return row['value']
+    return default
+
+
+def get_filtered_url() -> Optional[str]:
+    """Get the configured SHEIN filtered URL from database."""
+    return get_setting('FILTERED_URL')
+
+
+def set_filtered_url(url: str) -> bool:
+    """Set the SHEIN filtered URL in database."""
+    return set_setting('FILTERED_URL', url)
+
+
+def get_last_check_time() -> Optional[str]:
+    """Get the last successful scrape time."""
+    return get_setting('LAST_CHECK_TIME')
+
+
+def set_last_check_time() -> bool:
+    """Update the last check time to now."""
+    return set_setting('LAST_CHECK_TIME', datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+
+
+# ============================================================
+# DELIVERY TRACKING FUNCTIONS
+# ============================================================
 
 def save_result(product_url: str, pincode: str, source_url: str) -> bool:
     """
@@ -233,10 +405,14 @@ def get_stats() -> dict:
     cursor.execute("SELECT COUNT(*) as count FROM deliveries WHERE notified = 0")
     pending_count = cursor.fetchone()['count']
     
+    cursor.execute("SELECT COUNT(*) as count FROM pincodes")
+    pincode_count = cursor.fetchone()['count']
+    
     conn.close()
     
     return {
         'seen_products': seen_count,
         'total_deliveries': delivery_count,
-        'pending_notifications': pending_count
+        'pending_notifications': pending_count,
+        'pincode_count': pincode_count
     }
