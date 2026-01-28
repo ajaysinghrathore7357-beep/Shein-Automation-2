@@ -1,5 +1,1 @@
-2026/01/28-19:50:53.463 468a Log #3: 1 ops saved to Table #4 OK
-2026/01/28-19:50:53.463 468a Archiving /home/runner/workspace/browser_data/Default/Site Characteristics Database/000003.log: OK
-2026/01/28-19:50:53.463 468a Table #4: 1 entries OK
-2026/01/28-19:50:53.464 468a Archiving /home/runner/workspace/browser_data/Default/Site Characteristics Database/MANIFEST-000001: OK
-2026/01/28-19:50:53.466 468a **** Repaired leveldb /home/runner/workspace/browser_data/Default/Site Characteristics Database; recovered 1 files; 130 bytes. Some data may have been lost. ****
+2026/01/28-19:52:57.545 4839 Reusing MANIFEST /home/runner/workspace/browser_data/Default/Site Characteristics Database/MANIFEST-000001

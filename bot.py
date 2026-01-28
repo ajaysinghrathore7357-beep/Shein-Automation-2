@@ -183,12 +183,21 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
     
-    await update.message.reply_text("Fetching stock counts (this may take ~60 seconds)...")
+    # Try to acquire lock
+    if not global_check_lock.acquire(blocking=False):
+        await update.message.reply_text(
+            "A check is currently in progress. Please wait and try again in a minute."
+        )
+        return
     
-    async with global_check_lock:
+    try:
+        await update.message.reply_text("Fetching stock counts (this may take ~60 seconds)...")
+        
         loop = asyncio.get_event_loop()
         men_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Men")
         women_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Women")
+    finally:
+        global_check_lock.release()
     
     if men_count == 0 and women_count == 0:
         await update.message.reply_text(
