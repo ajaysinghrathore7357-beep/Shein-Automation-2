@@ -29,3 +29,8 @@ args = "python bot.py"
 
 [workflows.workflow.metadata]
 outputType = "console"
+
+[userenv]
+
+[userenv.shared]
+PINCODES_TO_CHECK = "335704"
