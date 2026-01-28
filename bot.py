@@ -65,8 +65,6 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     help_text = (
         "SHEIN Monitor Bot Help\n\n"
         "SETUP:\n"
-        "/seturl <url> - Set your SHEIN filtered URL\n"
-        "  Example: /seturl https://www.sheinindia.in/c/sverse...\n\n"
         "/setpin <codes> - Add pincodes (space-separated)\n"
         "  Example: /setpin 335704 110001\n\n"
         "/rmpin <codes> - Remove pincodes\n"
@@ -76,12 +74,6 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "MONITORING:\n"
         "/status - View current configuration\n"
         "/check - Run a manual check now\n\n"
-        "HOW TO GET YOUR SHEIN URL:\n"
-        "1. Go to sheinindia.in\n"
-        "2. Browse to SHEIN Verse\n"
-        "3. Apply your filters (size, gender, etc.)\n"
-        "4. Copy the full URL from browser\n"
-        "5. Use /seturl to save it\n\n"
         "FOR DELIVERY CHECKING:\n"
         "Use /settoken to provide your SHEIN session cookies.\n"
         "This enables accurate API-based delivery checking."
@@ -94,17 +86,15 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
         return
     
-    # Get data from database
-    filtered_url = database.get_filtered_url()
+    # Get data from database and config
     pincodes = database.get_pincodes()
     last_check = database.get_last_check_time()
     stats = database.get_stats()
+    auth_cookies = database.get_auth_cookies()
     
-    # Format URL display
-    if filtered_url:
-        url_display = filtered_url[:60] + "..." if len(filtered_url) > 60 else filtered_url
-    else:
-        url_display = "Not configured"
+    # Use default URL from config
+    url_display = "SHEIN Verse (Men's filters)"
+    auth_status = "Set" if auth_cookies else "Not set (use /settoken)"
     
     # Format pincodes
     pincodes_str = ', '.join(pincodes) if pincodes else "None configured"
@@ -123,7 +113,8 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Current Configuration\n\n"
         f"Check Interval: {config.CHECK_INTERVAL_MINUTES} minutes\n"
         f"Pincodes ({len(pincodes)}): {pincodes_str}\n"
-        f"URL: {url_display}\n\n"
+        f"Monitoring: {url_display}\n"
+        f"Auth Cookies: {auth_status}\n\n"
         "Statistics:\n"
         f"  Products seen: {stats['seen_products']}\n"
         f"  Deliveries found: {stats['total_deliveries']}\n"
@@ -133,43 +124,6 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     
     await update.message.reply_text(status_text)
-
-
-async def seturl_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /seturl command - Set SHEIN filtered URL."""
-    if not is_authorized(update):
-        return
-    
-    if not context.args:
-        await update.message.reply_text(
-            "Please provide a URL.\n\n"
-            "Usage: /seturl <your-shein-url>\n\n"
-            "Example:\n"
-            "/seturl https://www.sheinindia.in/c/sverse-5939-37961?query=..."
-        )
-        return
-    
-    url = ' '.join(context.args)
-    
-    # Validate URL
-    if not url.startswith('https://'):
-        await update.message.reply_text("URL must start with https://")
-        return
-    
-    if 'shein' not in url.lower():
-        await update.message.reply_text("This doesn't look like a SHEIN URL.")
-        return
-    
-    # Save to database
-    if database.set_filtered_url(url):
-        url_display = url[:80] + "..." if len(url) > 80 else url
-        await update.message.reply_text(
-            f"URL Updated!\n\n"
-            f"Saved: {url_display}\n\n"
-            "Use /check to test it."
-        )
-    else:
-        await update.message.reply_text("Failed to save URL. Please try again.")
 
 
 async def setpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -335,22 +289,12 @@ async def check_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     # Validate configuration
-    filtered_url = database.get_filtered_url()
     pincodes = database.get_pincodes()
-    
-    if not filtered_url:
-        await update.message.reply_text(
-            "No URL configured!\n\n"
-            "Use /seturl to set your SHEIN filtered URL first."
-        )
-        return
-    
-    url_display = filtered_url[:50] + "..." if len(filtered_url) > 50 else filtered_url
     pincodes_str = ', '.join(pincodes) if pincodes else "None"
     
     await update.message.reply_text(
         "Starting check...\n\n"
-        f"URL: {url_display}\n"
+        f"Monitoring: SHEIN Verse (Men's)\n"
         f"Pincodes: {pincodes_str}\n\n"
         "This may take a few minutes..."
     )
@@ -458,15 +402,22 @@ async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_
         if deliverables:
             print(f"[BOT] Found {len(deliverables)} deliverable products")
             
-            # Send delivery confirmation notifications
+            # Group deliverables by pincode for count-based notification
+            pincode_counts = {}
             for product_url, pincode in deliverables:
-                message = (
-                    "DELIVERY AVAILABLE!\n\n"
-                    f"PINCODE: {pincode}\n"
-                    f"LINK: {product_url}"
-                )
-                await bot.send_message(chat_id=chat_id, text=message)
-                await asyncio.sleep(0.5)
+                pincode_counts[pincode] = pincode_counts.get(pincode, 0) + 1
+            
+            # Send single count-based notification
+            total_count = len(deliverables)
+            pincode_breakdown = '\n'.join([f"  {pin}: {count} items" for pin, count in pincode_counts.items()])
+            
+            message = (
+                f"NEW STOCK ALERT!\n\n"
+                f"Total: {total_count} new items available\n\n"
+                f"By Pincode:\n{pincode_breakdown}\n\n"
+                f"Check SHEIN Verse for details!"
+            )
+            await bot.send_message(chat_id=chat_id, text=message)
         else:
             print("[BOT] No deliverable products found")
             if not silent_if_empty:
@@ -539,9 +490,10 @@ def main():
     
     # Show current configuration
     pincodes = database.get_pincodes()
-    filtered_url = database.get_filtered_url()
+    auth_cookies = database.get_auth_cookies()
     print(f"[DB] Pincodes configured: {len(pincodes)}")
-    print(f"[DB] URL configured: {'Yes' if filtered_url else 'No'}")
+    print(f"[DB] Using default SHEIN Verse URL")
+    print(f"[DB] Auth cookies: {'Set' if auth_cookies else 'Not set'}")
     
     # Build application
     app = Application.builder().token(config.TELEGRAM_BOT_TOKEN).post_init(post_init).build()
@@ -550,7 +502,6 @@ def main():
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("status", status_command))
-    app.add_handler(CommandHandler("seturl", seturl_command))
     app.add_handler(CommandHandler("setpin", setpin_command))
     app.add_handler(CommandHandler("rmpin", rmpin_command))
     app.add_handler(CommandHandler("listpin", listpin_command))

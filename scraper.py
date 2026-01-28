@@ -601,14 +601,9 @@ class SheinScraper:
         Reads pincodes and URL from database dynamically.
         Returns the number of new deliverable products found.
         """
-        # Get configuration from database
-        filtered_url = database.get_filtered_url()
+        # Get configuration - use default URL from config
+        filtered_url = config.DEFAULT_SHEIN_URL
         pincodes = database.get_pincodes()
-        
-        # Safety checks
-        if not filtered_url:
-            print("[SCRAPER] No URL configured - skipping run")
-            return 0
         
         if not pincodes:
             print("[SCRAPER] No pincodes configured - skipping delivery checks")
