@@ -6,6 +6,8 @@ Auto-check runs on a schedule without requiring commands.
 Configuration is stored in SQLite for persistence across restarts.
 """
 import asyncio
+import queue
+import threading
 from datetime import datetime, timedelta
 from telegram import Update, Bot
 from telegram.ext import Application, CommandHandler, ContextTypes
@@ -18,6 +20,7 @@ import scraper
 # Global state
 check_in_progress = False
 next_check_time = None
+new_product_queue = queue.Queue()  # Thread-safe queue for instant notifications
 
 
 def is_authorized(update: Update) -> bool:
@@ -321,6 +324,39 @@ async def auto_check_job(context: ContextTypes.DEFAULT_TYPE):
     await run_check(chat_id, context, silent_if_empty=True)
 
 
+def new_product_callback(product_url: str):
+    """
+    Callback called by scraper when a new product is found.
+    Adds to queue for instant notification.
+    """
+    global new_product_queue
+    new_product_queue.put(product_url)
+
+
+async def process_notification_queue(bot, chat_id: int, stop_event: threading.Event):
+    """Process the notification queue and send instant messages."""
+    global new_product_queue
+    
+    while not stop_event.is_set():
+        try:
+            # Non-blocking check with timeout
+            product_url = new_product_queue.get(timeout=0.5)
+            
+            # Send instant notification
+            message = (
+                "NEW PRODUCT FOUND!\n\n"
+                f"LINK: {product_url}\n\n"
+                "Checking delivery availability..."
+            )
+            await bot.send_message(chat_id=chat_id, text=message)
+            print(f"[BOT] Sent instant notification for new product")
+            
+        except queue.Empty:
+            continue
+        except Exception as e:
+            print(f"[BOT] Error sending instant notification: {e}")
+
+
 async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_empty: bool = False):
     """
     Run a product check and send results.
@@ -330,13 +366,28 @@ async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_
         context: Telegram context
         silent_if_empty: If True, don't send message if no new products found
     """
-    global check_in_progress
+    global check_in_progress, new_product_queue
     
     if check_in_progress:
         return
     
     check_in_progress = True
     bot = context.bot if context else Bot(token=config.TELEGRAM_BOT_TOKEN)
+    
+    # Clear queue before starting
+    while not new_product_queue.empty():
+        try:
+            new_product_queue.get_nowait()
+        except queue.Empty:
+            break
+    
+    # Set up callback for instant notifications
+    scraper_instance = scraper.get_scraper()
+    scraper_instance.set_new_product_callback(new_product_callback)
+    
+    # Start notification processor task
+    stop_event = threading.Event()
+    notification_task = asyncio.create_task(process_notification_queue(bot, chat_id, stop_event))
     
     try:
         print(f"\n{'='*50}")
@@ -347,23 +398,28 @@ async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, scraper.run_check_new)
         
-        # Get new deliverable products
+        # Stop the notification processor
+        stop_event.set()
+        await asyncio.sleep(0.5)  # Give it time to process remaining items
+        notification_task.cancel()
+        
+        # Get new deliverable products (with confirmed pincode delivery)
         deliverables = database.get_new_deliverables()
         
         if deliverables:
-            print(f"[BOT] Found {len(deliverables)} new deliverable products")
+            print(f"[BOT] Found {len(deliverables)} deliverable products")
             
-            # Send notifications for each deliverable product
+            # Send delivery confirmation notifications
             for product_url, pincode in deliverables:
                 message = (
-                    "NEW SHEIN VERSE PRODUCT AVAILABLE\n\n"
+                    "DELIVERY AVAILABLE!\n\n"
                     f"PINCODE: {pincode}\n"
                     f"LINK: {product_url}"
                 )
                 await bot.send_message(chat_id=chat_id, text=message)
-                await asyncio.sleep(0.5)  # Small delay between messages
+                await asyncio.sleep(0.5)
         else:
-            print("[BOT] No new deliverable products found")
+            print("[BOT] No deliverable products found")
             if not silent_if_empty:
                 stats = database.get_stats()
                 await bot.send_message(
@@ -391,6 +447,11 @@ async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_
             except Exception:
                 pass
     finally:
+        stop_event.set()
+        try:
+            notification_task.cancel()
+        except Exception:
+            pass
         check_in_progress = False
 
 

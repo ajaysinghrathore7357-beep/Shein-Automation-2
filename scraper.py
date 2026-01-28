@@ -23,6 +23,11 @@ class SheinScraper:
         self.context: Optional[BrowserContext] = None
         self.page: Optional[Page] = None
         self.is_logged_in = False
+        self.new_product_callback = None  # Callback for instant new product notifications
+    
+    def set_new_product_callback(self, callback):
+        """Set callback function to be called when new product is found."""
+        self.new_product_callback = callback
     
     def _random_delay(self, min_sec: Optional[float] = None, max_sec: Optional[float] = None) -> None:
         """Add a human-like random delay."""
@@ -441,6 +446,16 @@ class SheinScraper:
         total_deliverable = 0
         for i, product_url in enumerate(new_products, 1):
             print(f"\n[{i}/{len(new_products)}] ", end="")
+            
+            # INSTANT NOTIFICATION: Notify about new product immediately
+            if self.new_product_callback:
+                try:
+                    self.new_product_callback(product_url)
+                    print(f"[SCRAPER] Sent new product notification")
+                except Exception as e:
+                    print(f"[SCRAPER] Failed to send notification: {e}")
+            
+            # Then check pincodes
             deliverable = self.process_product(product_url, pincodes, filtered_url)
             total_deliverable += len(deliverable)
             
