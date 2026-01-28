@@ -241,101 +241,96 @@ class SheinScraper:
             return match.group(1)
         return None
     
-    def check_delivery_via_api(self, product_id: str, pincode: str, product_url: str = None) -> Optional[bool]:
+    def check_delivery_via_api(self, product_id: str, pincode: str) -> Optional[bool]:
         """
-        Check delivery via SHEIN India API using Playwright's browser session.
-        Uses POST /api/edd/checkProductServiceability endpoint from within browser context.
+        Check delivery via SHEIN India API using stored auth cookies.
+        Tries common size codes (001-010) until one returns a valid response.
         Returns True if deliverable, False if not, None if unable to determine.
         """
-        if not self.page:
-            print("[API] No browser page available")
-            return None
+        # Get auth cookies from database (user-provided via /settoken command)
+        auth_cookies = database.get_auth_cookies()
         
-        # Extract color from product URL if available
-        color = "default"
-        if product_url:
-            match = re.search(r'/p/\d+_([^/\?]+)', product_url)
-            if match:
-                color = match.group(1)
-        
-        option_code = f"{product_id}_{color}"
-        
-        try:
-            # Use page.evaluate to make fetch request from within browser context
-            # This uses the browser's cookies and session automatically
-            result = self.page.evaluate('''async ({optionCode, pincode}) => {
-                try {
-                    const response = await fetch('/api/edd/checkProductServiceability', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Accept': 'application/json',
-                            'x-tenant-id': 'SHEIN'
-                        },
-                        body: JSON.stringify({
-                            itemDetail: {
-                                brand: "Shein",
-                                brick: "",
-                                catalogId: "ajiogramsheinProductCatalog",
-                                category: "Men",
-                                mrp: 0,
-                                name: "",
-                                optionCode: optionCode,
-                                salesPrice: 0,
-                                subCategory: ""
-                            },
-                            pincode: pincode,
-                            userId: "guest"
-                        })
-                    });
-                    
-                    if (!response.ok) {
-                        return {error: response.status, status: 'http_error'};
-                    }
-                    
-                    const data = await response.json();
-                    return {data: data, status: 'ok'};
-                } catch (e) {
-                    return {error: e.message, status: 'exception'};
-                }
-            }''', {'optionCode': option_code, 'pincode': pincode})
-            
-            if result.get('status') == 'ok':
-                data = result.get('data', {})
-                
-                # Check servicability (note the spelling)
-                if 'servicability' in data:
-                    if data['servicability']:
-                        edd = data.get('edd', '')
-                        print(f"[API] Product {option_code} DELIVERABLE to {pincode} (EDD: {edd})")
-                        return True
-                    else:
-                        print(f"[API] Product {option_code} NOT deliverable to {pincode}")
-                        return False
-                
-                # Check edd field presence as indicator of serviceability
-                if data.get('edd') or data.get('deliveryDate'):
-                    print(f"[API] Product {option_code} DELIVERABLE to {pincode}")
-                    return True
-                
-                # Check for explicit non-serviceable response
-                if data.get('servicability') == False:
-                    print(f"[API] Product {option_code} NOT deliverable to {pincode}")
-                    return False
-                
-                print(f"[API] Response for {option_code}: {str(data)[:150]}")
-                return None
-                
-            elif result.get('status') == 'http_error':
-                print(f"[API] HTTP {result.get('error')} for {option_code}")
-                return None
+        if not auth_cookies:
+            # Fall back to browser cookies if no user-provided cookies
+            if self.context:
+                browser_cookies = self.context.cookies()
+                auth_cookies = '; '.join([f"{c['name']}={c['value']}" for c in browser_cookies])
             else:
-                print(f"[API] Error: {result.get('error')}")
+                print("[API] No auth cookies available - use /settoken to set them")
                 return None
+        
+        headers = {
+            'authority': 'www.sheinindia.in',
+            'accept': 'application/json',
+            'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
+            'cookie': auth_cookies,
+            'referer': f'https://www.sheinindia.in/p/{product_id}',
+            'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+            'x-tenant-id': 'SHEIN',
+        }
+        
+        # Try size codes from 001 to 010
+        size_codes = ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010']
+        
+        for size_code in size_codes:
+            product_code = f"{product_id}{size_code}"
+            url = f"https://www.sheinindia.in/api/edd/checkDeliveryDetails?productCode={product_code}&postalCode={pincode}&quantity=1&IsExchange=false"
+            
+            try:
+                # Make API request with browser cookies
+                response = requests.get(url, headers=headers, timeout=10)
+                
+                if response.status_code == 200:
+                    data = response.json()
                     
-        except Exception as e:
-            print(f"[API] Error checking delivery: {e}")
-            return None
+                    # Check the API response structure
+                    if data:
+                        # SHEIN India API uses 'servicability' field (note spelling)
+                        if 'servicability' in data:
+                            if data['servicability']:
+                                # Get delivery date if available
+                                edd = None
+                                if 'productDetails' in data and data['productDetails']:
+                                    edd = data['productDetails'][0].get('eddUpper', '')
+                                print(f"[API] Product {product_code} DELIVERABLE to {pincode} (EDD: {edd})")
+                                return True
+                            else:
+                                print(f"[API] Product {product_code} NOT deliverable to {pincode}")
+                                return False
+                        
+                        # Alternative field names
+                        if 'serviceable' in data:
+                            if data['serviceable']:
+                                print(f"[API] Product {product_code} DELIVERABLE to {pincode}")
+                                return True
+                            else:
+                                print(f"[API] Product {product_code} NOT deliverable to {pincode}")
+                                return False
+                        
+                        # Check status code in response body
+                        if 'status' in data and data['status'].get('statusCode') == 0:
+                            # Status 0 typically means success
+                            if 'productDetails' in data and data['productDetails']:
+                                print(f"[API] Product {product_code} DELIVERABLE to {pincode}")
+                                return True
+                        
+                        # Log unexpected response
+                        print(f"[API] Unexpected response for {product_code}: {str(data)[:200]}")
+                        continue
+                
+                elif response.status_code == 404:
+                    # Size code doesn't exist, try next
+                    continue
+                else:
+                    print(f"[API] HTTP {response.status_code} for {product_code}")
+                    continue
+                    
+            except Exception as e:
+                print(f"[API] Error for {product_code}: {e}")
+                continue
+        
+        print(f"[API] Could not determine delivery for product {product_id} to pincode {pincode}")
+        return None
     
     def check_pincode_delivery(self, pincode: str) -> Optional[bool]:
         """
@@ -495,76 +490,49 @@ class SheinScraper:
     def check_delivery_from_page(self) -> Optional[bool]:
         """
         Check delivery status from the current product page.
-        The PC cookie should already be set with the pincode.
         Returns True if deliverable, False if not, None if unable to determine.
         """
         try:
-            # Wait a bit for delivery info to load
-            self._random_delay(1, 2)
-            
             # Look for delivery information on the page
             page_content = self.page.content().lower()
             
-            # SHEIN India specific negative indicators (check first - more specific)
+            # Positive indicators
+            positive_patterns = [
+                'standard delivery',
+                'express delivery',
+                'estimated delivery',
+                'delivery by',
+                'get it by',
+                'ships to',
+                'free shipping',
+                'delivery available',
+            ]
+            
+            # Negative indicators (more specific, check first)
             negative_patterns = [
                 'not deliverable',
                 'not available for delivery',
                 'delivery not available',
                 'cannot deliver',
-                'not serviceable',
                 'pincode not serviceable',
+                'not serviceable',
                 'unavailable for delivery',
-                'we do not deliver',
-                'sorry',
-                'out of stock',
-                'sold out',
             ]
             
             for pattern in negative_patterns:
                 if pattern in page_content:
-                    print(f"[PAGE] Found negative indicator: {pattern}")
+                    print(f"[SCRAPER] Found negative indicator: {pattern}")
                     return False
             
-            # SHEIN India specific positive indicators
-            # Look for delivery date patterns and COD/shipping text
-            positive_patterns = [
-                r'delivery by',
-                r'get it by',
-                r'arrives? by',
-                r'expected by',
-                r'estimated delivery',
-                r'standard delivery',
-                r'express delivery',
-                r'free delivery',
-                r'cod available',
-                r'cash on delivery',
-                r'add to bag',  # If product can be added, it's likely available
-                r'add to cart',
-                r'buy now',
-                r'\d+\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)',  # Date pattern
-            ]
-            
-            import re
             for pattern in positive_patterns:
-                if re.search(pattern, page_content, re.IGNORECASE):
-                    print(f"[PAGE] Found positive indicator: {pattern}")
+                if pattern in page_content:
+                    print(f"[SCRAPER] Found positive indicator: {pattern}")
                     return True
             
-            # Check for "Add to Bag" button which indicates product is available
-            try:
-                add_buttons = self.page.locator('button:has-text("Add"), button:has-text("Buy"), [class*="add-to-bag"], [class*="add-to-cart"]')
-                if add_buttons.count() > 0 and add_buttons.first.is_visible():
-                    # Product is available for purchase - assume deliverable
-                    print("[PAGE] Found Add to Bag/Cart button - product available")
-                    return True
-            except Exception:
-                pass
-            
-            print("[PAGE] Could not determine delivery status from page content")
             return None
             
         except Exception as e:
-            print(f"[PAGE] Error checking delivery from page: {e}")
+            print(f"[SCRAPER] Error checking delivery from page: {e}")
             return None
     
     def process_product(self, product_url: str, pincodes: List[str], source_url: str) -> List[str]:
@@ -600,15 +568,11 @@ class SheinScraper:
                 self._random_delay(2, 3)
                 
                 # Try API-based check first (might work with cookies set)
-                is_deliverable = self.check_delivery_via_api(product_id, pincode, product_url)
+                is_deliverable = self.check_delivery_via_api(product_id, pincode)
                 
                 # If API fails, try reading from page content
                 if is_deliverable is None:
                     is_deliverable = self.check_delivery_from_page()
-                
-                # If still not determined, try entering pincode on page
-                if is_deliverable is None:
-                    is_deliverable = self.check_pincode_delivery(pincode)
                 
                 if is_deliverable:
                     deliverable_pincodes.append(pincode)
@@ -637,9 +601,14 @@ class SheinScraper:
         Reads pincodes and URL from database dynamically.
         Returns the number of new deliverable products found.
         """
-        # Get configuration - use default URL from config
-        filtered_url = config.DEFAULT_SHEIN_URL
+        # Get configuration from database
+        filtered_url = database.get_filtered_url()
         pincodes = database.get_pincodes()
+        
+        # Safety checks
+        if not filtered_url:
+            print("[SCRAPER] No URL configured - skipping run")
+            return 0
         
         if not pincodes:
             print("[SCRAPER] No pincodes configured - skipping delivery checks")

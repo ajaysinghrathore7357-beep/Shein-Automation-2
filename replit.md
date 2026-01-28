@@ -13,22 +13,15 @@ A Telegram bot that automatically monitors SHEIN Verse products for delivery ava
 ## How to Run
 1. Set environment variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
 2. Run `python bot.py`
-3. Configure via Telegram: `/setpin`, `/settoken`
+3. Configure via Telegram: `/seturl`, `/setpin`
 4. Bot runs auto-checks every 5 minutes
-
-## Default URL (Hardcoded)
-The bot monitors this fixed SHEIN Verse URL with Men's filters:
-`https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AMen&gridColumns=2&segmentIds=22%2C15%2C7%2C18&customerType=New&includeUnratedProducts=false&customertype=New`
-
-## Notifications
-- Bot sends COUNT-BASED notifications only (not individual product details)
-- Format: "NEW STOCK ALERT! Total: X new items available" with breakdown by pincode
 
 ## Telegram Commands
 | Command | Description |
 |---------|-------------|
 | `/start` | Welcome message |
 | `/status` | View configuration and stats |
+| `/seturl <url>` | Set SHEIN filtered URL |
 | `/setpin <codes>` | Add pincodes |
 | `/rmpin <codes>` | Remove pincodes |
 | `/listpin` | List all pincodes |
