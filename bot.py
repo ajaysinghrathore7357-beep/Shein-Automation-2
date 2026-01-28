@@ -807,7 +807,7 @@ def main():
         pincodes_count = len(data.get("pincodes", []))
         print(f"[DB] User {user_id}: URLs={len(urls)}, Pincodes={pincodes_count}")
     
-    app = Application.builder().token(config.TELEGRAM_BOT_TOKEN).post_init(post_init).build()
+    app = Application.builder().token(config.TELEGRAM_BOT_TOKEN).concurrent_updates(True).post_init(post_init).build()
     
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
