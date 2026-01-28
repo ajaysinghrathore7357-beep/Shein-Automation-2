@@ -130,12 +130,13 @@ def start_otp_login(phone_number: str) -> dict:
         
         otp_button = None
         button_selectors = [
+            (By.CSS_SELECTOR, 'input.login-btn'),
+            (By.CSS_SELECTOR, 'input[value="Continue"]'),
+            (By.CSS_SELECTOR, 'input[type="submit"]'),
             (By.XPATH, "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'otp')]"),
             (By.XPATH, "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'send')]"),
-            (By.XPATH, "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'get')]"),
             (By.XPATH, "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'continue')]"),
             (By.CSS_SELECTOR, 'button[type="submit"]'),
-            (By.CSS_SELECTOR, 'button.submit'),
         ]
         
         for by, selector in button_selectors:
