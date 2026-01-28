@@ -673,9 +673,17 @@ async def auto_check_job(context: ContextTypes.DEFAULT_TYPE):
     
     next_check_time = datetime.now() + timedelta(minutes=config.CHECK_INTERVAL_MINUTES)
     
+    # Run checks as background task to avoid blocking message handlers
+    asyncio.create_task(run_all_user_checks(context))
+
+
+async def run_all_user_checks(context: ContextTypes.DEFAULT_TYPE):
+    """Run checks for all users sequentially in background."""
     for user_id in user_database.get_all_authorized_users():
         try:
             await run_check_for_user(user_id, int(user_id), context, silent_if_empty=True)
+            # Yield control to allow message handlers to run
+            await asyncio.sleep(0.1)
         except Exception as e:
             print(f"[BOT] Error checking user {user_id}: {e}")
 
@@ -749,8 +757,14 @@ async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.D
         print(f"[BOT] Check started for user {user_id} at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         print(f"{'='*50}")
         
+        # Yield control before starting scraper
+        await asyncio.sleep(0)
+        
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(scraper_executor, lambda: run_scraper_for_user(user_id))
+        
+        # Yield control after scraper finishes
+        await asyncio.sleep(0)
         
         stop_event.set()
         await asyncio.sleep(0.5)
