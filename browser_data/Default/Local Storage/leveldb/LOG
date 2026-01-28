@@ -1,3 +1,3 @@
-2026/01/28-20:28:07.820 6131 Reusing MANIFEST /home/runner/workspace/browser_data/Default/Local Storage/leveldb/MANIFEST-000001
-2026/01/28-20:28:07.843 6131 Recovering log #63
-2026/01/28-20:28:07.849 6131 Reusing old log /home/runner/workspace/browser_data/Default/Local Storage/leveldb/000063.log 
+2026/01/28-20:32:01.437 640f Reusing MANIFEST /home/runner/workspace/browser_data/Default/Local Storage/leveldb/MANIFEST-000001
+2026/01/28-20:32:01.443 640f Recovering log #63
+2026/01/28-20:32:01.444 640f Reusing old log /home/runner/workspace/browser_data/Default/Local Storage/leveldb/000063.log 
