@@ -1,27 +1,36 @@
 # SHEIN Verse Product Monitor Bot
 
 ## Overview
-A Telegram bot that automatically monitors SHEIN Verse products for delivery availability. It scrapes new products using Playwright, checks delivery for configured pincodes, and sends instant Telegram notifications.
+A multi-user Telegram bot that automatically monitors SHEIN Verse products for delivery availability. It scrapes new products using Playwright, checks delivery for configured pincodes, and sends instant Telegram notifications. Each user has fully isolated data storage.
 
 ## Project Structure
-- `bot.py` - Main entry point with Telegram bot, commands, and APScheduler
+- `bot.py` - Main entry point with Telegram bot, commands, and multi-user support
+- `user_database.py` - Per-user JSON storage for isolated data management
 - `scraper.py` - Playwright automation for SHEIN scraping (headless mode)
-- `database.py` - SQLite database for pincodes, settings, and tracking
-- `config.py` - Environment configuration (token, chat ID, intervals)
-- `README.md` - User documentation
+- `database.py` - Legacy SQLite database module (kept for compatibility)
+- `config.py` - Environment configuration (token, intervals)
+- `data/` - Per-user JSON files (user_7194175926.json, user_1950577113.json)
+
+## Authorized Users
+- 7194175926
+- 1950577113
+
+Both users can independently configure their URLs and pincodes. Data is fully isolated per user.
 
 ## How to Run
-1. Set environment variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
+1. Set environment variable: `TELEGRAM_BOT_TOKEN`
 2. Run `python bot.py`
-3. Configure via Telegram: `/seturl`, `/setpin`
-4. Bot runs auto-checks every 5 minutes
+3. Each user configures via Telegram: `/seturl`, `/setpin`
+4. Bot runs auto-checks every 5 minutes for all users
 
 ## Telegram Commands
 | Command | Description |
 |---------|-------------|
 | `/start` | Welcome message |
-| `/status` | View configuration and stats |
-| `/seturl <url>` | Set SHEIN filtered URL |
+| `/status` | View MEN/WOMEN stock counts |
+| `/mystatus` | View your personal configuration |
+| `/seturl <url>` | Set your SHEIN filtered URL |
+| `/Seturl <url>` | Alias for /seturl |
 | `/setpin <codes>` | Add pincodes |
 | `/rmpin <codes>` | Remove pincodes |
 | `/listpin` | List all pincodes |
@@ -30,26 +39,40 @@ A Telegram bot that automatically monitors SHEIN Verse products for delivery ava
 | `/help` | Show help |
 
 ## Key Features
+- **Multi-user support** with fully isolated data per user
 - Automatic scheduled checks (configurable interval, default 5 min)
+- Sequential processing with global lock prevents race conditions
 - Only processes new/unseen products
 - Persistent browser session (reuses cookies)
 - Silent when no matches (no spam)
-- SQLite database for state and configuration persistence
+- Per-user JSON database files in `data/` directory
 - Headless browser for server environment
-- Database-backed pincode and URL management
-- Security: Only authorized chat ID can use commands
+- `/status` endpoint shows MEN and WOMEN category stock counts
 
-## Database Tables
-- `deliveries` - Tracks deliverable product/pincode combinations
-- `seen_products` - Tracks processed products to avoid duplicates
-- `pincodes` - User-configured pincodes for delivery checks
-- `settings` - Key-value storage for URL, last check time, etc.
+## Per-User Data Storage
+Each user gets their own JSON file:
+- `data/user_7194175926.json`
+- `data/user_1950577113.json`
+
+Each file stores:
+- userId
+- monitorUrl
+- pincodes
+- authCookies
+- lastKnownStock
+- lastCheckedTimestamp
+- seenProducts
+- deliveries
+
+## /status Endpoint URLs
+The `/status` command fetches stock counts from:
+- MEN: https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AMen
+- WOMEN: https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AWomen
 
 ## Environment Variables
 | Variable | Description |
 |----------|-------------|
 | TELEGRAM_BOT_TOKEN | Bot token from @BotFather |
-| TELEGRAM_CHAT_ID | Your chat ID (only this user can control bot) |
 | CHECK_INTERVAL_MINUTES | Check frequency (default: 5) |
 | MAX_PRODUCTS | Max products per check (default: 30) |
 
@@ -57,19 +80,17 @@ A Telegram bot that automatically monitors SHEIN Verse products for delivery ava
 - Uses system Chromium from Nix for compatibility
 - Runs in headless mode (no display required)
 - Browser data stored in ./browser_data/
-- Database stored in ./shein_monitor.db
-- Pincodes and URL read from database on each check
-- Auto-check runs independently without commands
+- Global lock ensures only one check runs at a time
+- Per-user callbacks route notifications to correct user
+- Auto-check processes all users sequentially
 
 ## Recent Changes
-- 2026-01-28: Added /settoken command for SHEIN API authentication
-- 2026-01-28: Implemented API-based delivery checking (faster and more reliable)
-- 2026-01-28: Added database-backed pincode management (/setpin, /rmpin, /listpin)
-- 2026-01-28: Added database-backed URL management (/seturl)
-- 2026-01-28: Added /status command with last/next check times
-- 2026-01-28: Added security check (only authorized chat ID)
-- 2026-01-28: Scraper now reads pincodes/URL from database dynamically
-- 2026-01-28: Auto-check runs on schedule without requiring commands
+- 2026-01-28: Implemented multi-user support with isolated JSON storage
+- 2026-01-28: Added /status endpoint for MEN/WOMEN stock counts
+- 2026-01-28: Added /mystatus command for personal configuration
+- 2026-01-28: Per-user notification queues with closure-based callbacks
+- 2026-01-28: Global lock for serialized check processing
+- 2026-01-28: Each user can set their own URL via /seturl
 
 ## API Authentication
 SHEIN India's API requires authentication cookies for delivery checking. To enable this:
