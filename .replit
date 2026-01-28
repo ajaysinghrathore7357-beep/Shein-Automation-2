@@ -2,7 +2,7 @@ modules = ["python-3.11"]
 
 [nix]
 channel = "stable-25_05"
-packages = ["gitFull", "playwright-driver"]
+packages = ["gitFull", "playwright-driver", "nspr", "nss", "xorg.libX11", "xorg.libXcomposite", "xorg.libXdamage", "xorg.libXext", "xorg.libXfixes", "xorg.libXrandr", "xorg.libxcb", "cups", "libdrm", "dbus", "expat", "libxkbcommon", "pango", "cairo", "alsa-lib", "at-spi2-atk", "mesa", "glib", "chromium"]
 
 [agent]
 expertMode = true

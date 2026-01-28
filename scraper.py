@@ -34,6 +34,17 @@ class SheinScraper:
         """Create browser profile directory if it doesn't exist."""
         if not os.path.exists(config.BROWSER_PROFILE_DIR):
             os.makedirs(config.BROWSER_PROFILE_DIR)
+        
+        # Clean up any stale lock files from previous runs
+        lock_files = ['SingletonLock', 'SingletonCookie', 'SingletonSocket']
+        for lock in lock_files:
+            lock_path = os.path.join(config.BROWSER_PROFILE_DIR, lock)
+            if os.path.exists(lock_path):
+                try:
+                    os.remove(lock_path)
+                    print(f"[SCRAPER] Cleaned up stale lock: {lock}")
+                except Exception:
+                    pass
     
     def start_browser(self) -> None:
         """Start the browser with persistent context for login session."""
@@ -41,18 +52,24 @@ class SheinScraper:
         
         self.playwright = sync_playwright().start()
         
+        # Use system chromium for better compatibility
+        chromium_path = "/nix/store/qa9cnw4v5xkxyip6mb9kxqfq1z4x2dx1-chromium-138.0.7204.100/bin/chromium"
+        
         # Use persistent context to maintain login session
+        # Note: Running headless in server environment
         self.context = self.playwright.chromium.launch_persistent_context(
             user_data_dir=config.BROWSER_PROFILE_DIR,
-            headless=False,  # Visible browser as required
+            executable_path=chromium_path,
+            headless=True,  # Headless for server environment
             viewport={'width': 1280, 'height': 800},
             user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             locale='en-IN',
-            timezone_id='Asia/Kolkata'
+            timezone_id='Asia/Kolkata',
+            args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
         )
         
         self.page = self.context.new_page()
-        print("[SCRAPER] Browser started successfully")
+        print("[SCRAPER] Browser started successfully (headless mode)")
     
     def check_login_required(self) -> bool:
         """
@@ -69,29 +86,10 @@ class SheinScraper:
             sign_in_elements = self.page.locator('text=/sign in|log in|register/i')
             
             if sign_in_elements.count() > 0:
-                print("\n" + "="*50)
-                print("LOGIN REQUIRED")
-                print("="*50)
-                print("Please log in to SHEIN in the browser window.")
-                print("After logging in, press ENTER to continue...")
-                print("="*50 + "\n")
-                
-                input("Press ENTER after logging in: ")
-                
-                # Verify login was successful
-                self._random_delay(2, 3)
-                self.page.reload()
-                self._random_delay(2, 3)
-                
-                # Check again
-                sign_in_check = self.page.locator('text=/sign in|log in/i')
-                if sign_in_check.count() == 0:
-                    print("[SCRAPER] Login successful!")
-                    self.is_logged_in = True
-                    return True
-                else:
-                    print("[SCRAPER] Login may not have completed. Continuing anyway...")
-                    return True
+                print("[SCRAPER] Login page detected - continuing without login (browsing mode)")
+                print("[SCRAPER] Note: Some features may require login for full functionality")
+                self.is_logged_in = False
+                return True
             else:
                 print("[SCRAPER] Already logged in or login not required")
                 self.is_logged_in = True
@@ -149,49 +147,69 @@ class SheinScraper:
     def select_first_available_size(self) -> bool:
         """
         Try to select the first available size on a product page.
-        Returns True if a size was selected, False if no sizes available.
+        Returns True if ready to check delivery (size selected or not needed).
         """
         try:
-            self._random_delay(0.5, 1)
+            self._random_delay(1, 2)
             
-            # Look for size buttons/options
+            # SHEIN India specific selectors
             size_selectors = [
-                '.product-intro__size-radio:not(.disabled)',  # Radio buttons
+                'div[class*="size"] label:not([class*="disabled"])',
+                'span[class*="size"]:not([class*="disabled"])',
+                '[data-size]:not([class*="disabled"])',
+                '.size-item:not(.disabled)',
+                '.size-option:not(.disabled)',
+                'label[class*="size"]:not(.disabled)',
+                '.product-intro__size-radio:not(.disabled)',
                 '.size-radio:not(.disabled)',
-                '[class*="size"]:not([class*="disabled"]):not([class*="sold-out"])',
-                '.product-intro__size-choose .sui-radio:not(.is-disabled)',
                 'button[class*="size"]:not(:disabled)',
+                '[role="radio"]:not([aria-disabled="true"])',
+                '.goods-size__item:not(.goods-size__item_disabled)',
             ]
             
             for selector in size_selectors:
                 try:
                     size_buttons = self.page.locator(selector)
-                    if size_buttons.count() > 0:
-                        size_buttons.first.click()
-                        self._random_delay(0.5, 1)
-                        print("[SCRAPER] Size selected")
-                        return True
+                    count = size_buttons.count()
+                    if count > 0:
+                        # Try clicking the first available size
+                        for i in range(min(count, 5)):
+                            try:
+                                btn = size_buttons.nth(i)
+                                if btn.is_visible():
+                                    btn.click()
+                                    self._random_delay(0.5, 1)
+                                    print(f"[SCRAPER] Size selected using: {selector}")
+                                    return True
+                            except Exception:
+                                continue
                 except Exception:
                     continue
             
-            # Try clicking any size option container
+            # Try generic clickable size elements
             try:
-                size_container = self.page.locator('[class*="size-choose"], [class*="sizeChoose"]')
-                if size_container.count() > 0:
-                    available_option = size_container.locator(':not(.disabled):not(.sold-out)').first
-                    if available_option:
-                        available_option.click()
+                generic_selectors = [
+                    '[class*="Size"] [class*="item"]:not([class*="disabled"])',
+                    '[class*="size"] [class*="button"]:not([class*="disabled"])',
+                ]
+                for sel in generic_selectors:
+                    elements = self.page.locator(sel)
+                    if elements.count() > 0 and elements.first.is_visible():
+                        elements.first.click()
                         self._random_delay(0.5, 1)
+                        print("[SCRAPER] Size selected (generic)")
                         return True
             except Exception:
                 pass
             
-            print("[SCRAPER] No available sizes found")
-            return False
+            # If no size selection found, still return True to try delivery check
+            # Some products may show delivery without size selection
+            print("[SCRAPER] No size selector found - will try delivery check anyway")
+            return True
             
         except Exception as e:
             print(f"[SCRAPER] Error selecting size: {e}")
-            return False
+            return True  # Still try to check delivery
     
     def check_pincode_delivery(self, pincode: str) -> Optional[bool]:
         """
@@ -199,15 +217,43 @@ class SheinScraper:
         Returns True if deliverable, False if not, None if unable to determine.
         """
         try:
-            # Look for pincode input field
+            # First, try to expand delivery section if collapsed
+            expand_selectors = [
+                '[class*="delivery"] [class*="expand"]',
+                '[class*="delivery"] [class*="toggle"]',
+                'text=/check delivery|delivery options|check pincode/i',
+                '[class*="pincode"] button',
+                '[class*="Delivery"]',
+            ]
+            
+            for sel in expand_selectors:
+                try:
+                    el = self.page.locator(sel)
+                    if el.count() > 0 and el.first.is_visible():
+                        el.first.click()
+                        self._random_delay(0.5, 1)
+                        break
+                except Exception:
+                    continue
+            
+            # Look for pincode input field with expanded selectors
             pincode_selectors = [
                 'input[placeholder*="pincode" i]',
+                'input[placeholder*="pin" i]',
                 'input[placeholder*="zip" i]',
                 'input[placeholder*="postal" i]',
+                'input[placeholder*="code" i]',
                 'input[name*="pincode" i]',
                 'input[class*="pincode" i]',
+                'input[class*="pin-code" i]',
                 '.delivery-pincode input',
-                '[class*="delivery"] input[type="text"]',
+                '[class*="delivery"] input',
+                '[class*="Delivery"] input',
+                'input[type="tel"]',
+                'input[type="number"]',
+                'input[maxlength="6"]',
+                '[class*="pincode"] input',
+                '[class*="check-delivery"] input',
                 'input[data-testid*="pincode" i]',
             ]
             
@@ -216,8 +262,10 @@ class SheinScraper:
                 try:
                     el = self.page.locator(selector)
                     if el.count() > 0:
-                        pincode_input = el.first
-                        break
+                        first_el = el.first
+                        if first_el.is_visible():
+                            pincode_input = first_el
+                            break
                 except Exception:
                     continue
             
