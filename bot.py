@@ -54,22 +54,17 @@ def fetch_stock_count_via_api(gender: str, cookies: str) -> int:
     Fetch the total available stock count from SHEIN API for a gender category.
     Uses the category API endpoint with proper authentication.
     """
-    api_url = f"https://www.sheinindia.in/api/category/sverse-5939-37961?fields=SITE&currentPage=0&pageSize=40&format=json&query=%3Arelevance%3Agenderfilter%3A{gender}&gridColumns=2&customerType=New&facets=genderfilter%3A{gender}&includeUnratedProducts=false&customertype=New&advfilter=true&platform=Desktop&displayRatings=true&store=shein"
+    api_url = f"https://www.sheinindia.in/api/category/sverse-5939-37961?fields=SITE&currentPage=0&pageSize=40&format=json&query=%3Arelevance%3Agenderfilter%3A{gender}&gridColumns=2&segmentIds=16%2C19%2C10&customerType=New&facets=genderfilter%3A{gender}&includeUnratedProducts=false&customertype=New&advfilter=true&platform=Desktop&showAdsOnNextPage=false&is_ads_enable_plp=true&displayRatings=true&segmentIds=&store=shein"
     
     headers = {
-        'authority': 'www.sheinindia.in',
-        'accept': 'application/json',
-        'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
-        'cookie': cookies,
-        'referer': 'https://www.sheinindia.in/c/sverse-5939-37961',
-        'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+        'Accept': 'application/json',
+        'Referer': 'https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance&gridColumns=2&segmentIds=16%2C19%2C10&customerType=New&includeUnratedProducts=false&customertype=New',
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
         'sec-ch-ua': '"Chromium";v="137", "Not/A)Brand";v="24"',
         'sec-ch-ua-mobile': '?1',
         'sec-ch-ua-platform': '"Android"',
-        'sec-fetch-dest': 'empty',
-        'sec-fetch-mode': 'cors',
-        'sec-fetch-site': 'same-origin',
-        'x-tenant-id': 'SHEIN',
+        'X-TENANT-ID': 'SHEIN',
+        'Cookie': cookies,
     }
     
     try:
