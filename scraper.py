@@ -241,17 +241,18 @@ class SheinScraper:
             return match.group(1)
         return None
     
-    def check_delivery_via_api(self, product_id: str, pincode: str) -> Optional[bool]:
+    def check_delivery_via_api(self, product_id: str, pincode: str, user_cookies: str = None) -> Optional[bool]:
         """
         Check delivery via SHEIN India API using stored auth cookies.
         Tries common size codes (001-010) until one returns a valid response.
         Returns True if deliverable, False if not, None if unable to determine.
         """
-        # Get auth cookies from database (user-provided via /settoken command)
-        auth_cookies = database.get_auth_cookies()
+        auth_cookies = user_cookies
         
         if not auth_cookies:
-            # Fall back to browser cookies if no user-provided cookies
+            auth_cookies = database.get_auth_cookies()
+        
+        if not auth_cookies:
             if self.context:
                 browser_cookies = self.context.cookies()
                 auth_cookies = '; '.join([f"{c['name']}={c['value']}" for c in browser_cookies])

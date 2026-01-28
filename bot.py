@@ -642,6 +642,10 @@ def run_scraper_for_user(user_id: str):
         total_deliverable = 0
         callback = scraper._new_product_callback
         
+        user_cookies = user_database.get_auth_cookies(user_id)
+        if user_cookies:
+            print(f"[SCRAPER] Using user's auth cookies for API calls")
+        
         for product_url in new_products:
             if callback:
                 try:
@@ -656,7 +660,7 @@ def run_scraper_for_user(user_id: str):
                 continue
             
             for pincode in pincodes:
-                is_deliverable = scraper_instance.check_delivery_via_api(product_id, pincode)
+                is_deliverable = scraper_instance.check_delivery_via_api(product_id, pincode, user_cookies)
                 
                 if is_deliverable:
                     is_new = user_database.save_delivery_result(user_id, product_url, pincode)

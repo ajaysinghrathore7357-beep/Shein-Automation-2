@@ -102,6 +102,19 @@ def set_user_url(user_id: str, url: str) -> bool:
     return save_user_data(user_id, data)
 
 
+def get_auth_cookies(user_id: str) -> Optional[str]:
+    """Get auth cookies for a user."""
+    data = load_user_data(user_id)
+    return data.get("authCookies")
+
+
+def set_auth_cookies(user_id: str, cookies: str) -> bool:
+    """Set auth cookies for a user."""
+    data = load_user_data(user_id)
+    data["authCookies"] = cookies
+    return save_user_data(user_id, data)
+
+
 def get_user_pincodes(user_id: str) -> List[str]:
     """Get all pincodes for a user."""
     data = load_user_data(user_id)
