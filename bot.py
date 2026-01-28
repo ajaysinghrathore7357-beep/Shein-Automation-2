@@ -11,8 +11,8 @@ import threading
 import requests
 import re
 from datetime import datetime, timedelta
-from telegram import Update, Bot
-from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram import Update, Bot, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import Application, CommandHandler, ContextTypes, CallbackQueryHandler
 from telegram.error import TelegramError
 import config
 import user_database
@@ -36,8 +36,6 @@ def set_user_check_in_progress(user_id: str, in_progress: bool):
     """Set the check in progress status for a specific user."""
     user_check_in_progress[user_id] = in_progress
 
-MEN_URL = "https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AMen&gridColumns=2&segmentIds=22%2C15%2C7%2C18&customerType=New&includeUnratedProducts=false&customertype=New"
-WOMEN_URL = "https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AWomen&gridColumns=2&segmentIds=22%2C15%2C7%2C18&customerType=New&includeUnratedProducts=false&customertype=New"
 
 
 def is_authorized(update: Update) -> bool:
@@ -51,64 +49,44 @@ def get_user_id(update: Update) -> str:
     return str(update.effective_chat.id)
 
 
-def fetch_stock_count_with_playwright(url: str) -> int:
+def fetch_stock_count_via_api(gender: str, cookies: str) -> int:
     """
-    Fetch the total available stock count from a SHEIN category URL using Playwright.
-    Scrolls to load all products and counts them.
+    Fetch the total available stock count from SHEIN API for a gender category.
+    Uses the category API endpoint with proper authentication.
     """
-    import scraper
-    import time
+    api_url = f"https://www.sheinindia.in/api/category/sverse-5939-37961?fields=SITE&currentPage=0&pageSize=40&format=json&query=%3Arelevance%3Agenderfilter%3A{gender}&gridColumns=2&customerType=New&facets=genderfilter%3A{gender}&includeUnratedProducts=false&customertype=New&advfilter=true&platform=Desktop&displayRatings=true&store=shein"
+    
+    headers = {
+        'authority': 'www.sheinindia.in',
+        'accept': 'application/json',
+        'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
+        'cookie': cookies,
+        'referer': 'https://www.sheinindia.in/c/sverse-5939-37961',
+        'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+        'sec-ch-ua': '"Chromium";v="137", "Not/A)Brand";v="24"',
+        'sec-ch-ua-mobile': '?1',
+        'sec-ch-ua-platform': '"Android"',
+        'sec-fetch-dest': 'empty',
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-site': 'same-origin',
+        'x-tenant-id': 'SHEIN',
+    }
     
     try:
-        scraper_instance = scraper.get_scraper()
+        print(f"[STATUS] Fetching {gender} count via API...")
+        response = requests.get(api_url, headers=headers, timeout=30)
         
-        print(f"[STATUS] Fetching stock count from: {url[:60]}...")
-        scraper_instance.page.goto(url, wait_until='domcontentloaded', timeout=60000)
-        scraper_instance._random_delay(2, 3)
-        
-        scraper_instance.page.wait_for_selector('a[href*="/p/"]', timeout=15000)
-        scraper_instance._random_delay(1, 2)
-        
-        page_content = scraper_instance.page.content()
-        total_match = re.search(r'"total"\s*:\s*(\d+)', page_content)
-        if total_match:
-            total_count = int(total_match.group(1))
-            print(f"[STATUS] Found total count from page data: {total_count}")
-            return total_count
-        
-        product_urls = set()
-        max_scrolls = 10
-        last_count = 0
-        
-        for scroll in range(max_scrolls):
-            links = scraper_instance.page.locator('a[href*="/p/"]').all()
-            
-            for link in links:
-                try:
-                    href = link.get_attribute('href')
-                    if href and '/p/' in href:
-                        base_url = href.split('?')[0]
-                        product_urls.add(base_url)
-                except Exception:
-                    continue
-            
-            current_count = len(product_urls)
-            print(f"[STATUS] Scroll {scroll + 1}: Found {current_count} products so far")
-            
-            if current_count == last_count:
-                break
-            
-            last_count = current_count
-            
-            scraper_instance.page.evaluate("window.scrollBy(0, 1000)")
-            time.sleep(1.5)
-        
-        count = len(product_urls)
-        print(f"[STATUS] Final count: {count} products")
-        return count
-        
+        if response.status_code == 200:
+            data = response.json()
+            pagination = data.get('pagination', {})
+            total = pagination.get('totalNumberOfResults', 0)
+            print(f"[STATUS] {gender}: {total} products (API)")
+            return total
+        else:
+            print(f"[STATUS] API returned {response.status_code} for {gender}")
+            return 0
     except Exception as e:
-        print(f"[STATUS] Error fetching stock count with Playwright: {e}")
+        print(f"[STATUS] Error fetching {gender} count: {e}")
         return 0
 
 
@@ -147,42 +125,48 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     help_text = (
         "SHEIN Monitor Bot Help\n\n"
-        "SETUP:\n"
-        "/seturl <url> - Set your SHEIN filtered URL\n"
-        "  Example: /seturl https://www.sheinindia.in/c/sverse...\n\n"
-        "/setpin <codes> - Add pincodes (space-separated)\n"
-        "  Example: /setpin 335704 110001\n\n"
+        "URL MANAGEMENT:\n"
+        "/seturl <url> - Add a SHEIN filtered URL\n"
+        "/seturl - View your current URLs\n"
+        "/rmurl - Remove URLs (with buttons)\n\n"
+        "PINCODE MANAGEMENT:\n"
+        "/setpin <codes> - Add pincodes\n"
         "/rmpin <codes> - Remove pincodes\n"
-        "  Example: /rmpin 110001\n\n"
-        "/listpin - List all configured pincodes\n\n"
-        "/settoken - Set SHEIN auth cookies (for API delivery checking)\n\n"
+        "/listpin - List all pincodes\n\n"
+        "AUTHENTICATION:\n"
+        "/settoken <cookies> - Set SHEIN auth cookies\n\n"
         "MONITORING:\n"
         "/status - View MEN/WOMEN stock counts\n"
-        "/mystatus - View your personal configuration\n"
-        "/check - Run a manual check now\n\n"
-        "HOW TO GET YOUR SHEIN URL:\n"
-        "1. Go to sheinindia.in\n"
-        "2. Browse to SHEIN Verse\n"
-        "3. Apply your filters (size, gender, etc.)\n"
-        "4. Copy the full URL from browser\n"
-        "5. Use /seturl to save it\n\n"
-        "FOR DELIVERY CHECKING:\n"
-        "Use /settoken to provide your SHEIN session cookies.\n"
-        "This enables accurate API-based delivery checking."
+        "/mystatus - View your configuration\n"
+        "/check - Run manual check now\n\n"
+        "TIPS:\n"
+        "- You can add multiple URLs to monitor\n"
+        "- Use /settoken with browser cookies for API access\n"
+        "- /status requires auth cookies for accurate counts"
     )
     await update.message.reply_text(help_text)
 
 
 async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /status command - Show MEN/WOMEN stock counts using Playwright."""
+    """Handle /status command - Show MEN/WOMEN stock counts using API."""
     if not is_authorized(update):
         return
     
-    await update.message.reply_text("Fetching stock counts using browser... This may take a moment.")
+    user_id = get_user_id(update)
+    cookies = user_database.get_auth_cookies(user_id)
+    
+    if not cookies:
+        await update.message.reply_text(
+            "No auth cookies set. Use /settoken to set your SHEIN cookies first.\n\n"
+            "This is needed to fetch accurate stock counts via API."
+        )
+        return
+    
+    await update.message.reply_text("Fetching stock counts via API...")
     
     loop = asyncio.get_event_loop()
-    men_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, MEN_URL)
-    women_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, WOMEN_URL)
+    men_count = await loop.run_in_executor(None, fetch_stock_count_via_api, "Men", cookies)
+    women_count = await loop.run_in_executor(None, fetch_stock_count_via_api, "Women", cookies)
     
     status_text = (
         "SHEIN Verse Stock Status\n\n"
@@ -202,16 +186,16 @@ async def mystatus_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     user_id = get_user_id(update)
     
-    filtered_url = user_database.get_user_url(user_id)
+    urls = user_database.get_user_urls(user_id)
     pincodes = user_database.get_user_pincodes(user_id)
     stats = user_database.get_user_stats(user_id)
     data = user_database.load_user_data(user_id)
     last_check = data.get("lastCheckedTimestamp")
     
-    if filtered_url:
-        url_display = filtered_url[:60] + "..." if len(filtered_url) > 60 else filtered_url
+    if urls:
+        url_list = "\n".join([f"  {i+1}. {u[:50]}..." for i, u in enumerate(urls)])
     else:
-        url_display = "Not configured"
+        url_list = "  Not configured"
     
     pincodes_str = ', '.join(pincodes) if pincodes else "None configured"
     last_check_str = last_check if last_check else "Never"
@@ -225,8 +209,8 @@ async def mystatus_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     status_text = (
         f"Your Configuration (User: {user_id})\n\n"
         f"Check Interval: {config.CHECK_INTERVAL_MINUTES} minutes\n"
-        f"Pincodes ({len(pincodes)}): {pincodes_str}\n"
-        f"URL: {url_display}\n\n"
+        f"Pincodes ({len(pincodes)}): {pincodes_str}\n\n"
+        f"URLs ({len(urls)}):\n{url_list}\n\n"
         "Statistics:\n"
         f"  Products seen: {stats['seen_products']}\n"
         f"  Deliveries found: {stats['total_deliveries']}\n"
@@ -239,19 +223,28 @@ async def mystatus_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def seturl_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /seturl command - Set SHEIN filtered URL for this user."""
+    """Handle /seturl command - Add a SHEIN filtered URL for this user."""
     if not is_authorized(update):
         return
     
     user_id = get_user_id(update)
     
     if not context.args:
-        await update.message.reply_text(
-            "Please provide a URL.\n\n"
-            "Usage: /seturl <your-shein-url>\n\n"
-            "Example:\n"
-            "/seturl https://www.sheinindia.in/c/sverse-5939-37961?query=..."
-        )
+        urls = user_database.get_user_urls(user_id)
+        if urls:
+            url_list = "\n".join([f"{i+1}. {u[:60]}..." for i, u in enumerate(urls)])
+            await update.message.reply_text(
+                f"Your current URLs:\n{url_list}\n\n"
+                "Usage: /seturl <url> to add a new URL\n"
+                "Use /rmurl to remove URLs"
+            )
+        else:
+            await update.message.reply_text(
+                "No URLs configured.\n\n"
+                "Usage: /seturl <your-shein-url>\n\n"
+                "Example:\n"
+                "/seturl https://www.sheinindia.in/c/sverse-5939-37961?query=..."
+            )
         return
     
     url = ' '.join(context.args)
@@ -264,15 +257,71 @@ async def seturl_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("This doesn't look like a SHEIN URL.")
         return
     
-    if user_database.set_user_url(user_id, url):
-        url_display = url[:80] + "..." if len(url) > 80 else url
+    if user_database.add_user_url(user_id, url):
+        urls = user_database.get_user_urls(user_id)
+        url_display = url[:60] + "..." if len(url) > 60 else url
         await update.message.reply_text(
-            f"URL Updated!\n\n"
-            f"Saved: {url_display}\n\n"
-            "Use /check to test it."
+            f"URL Added!\n\n"
+            f"Added: {url_display}\n"
+            f"Total URLs: {len(urls)}\n\n"
+            "Use /rmurl to manage URLs\n"
+            "Use /check to test monitoring"
         )
     else:
-        await update.message.reply_text("Failed to save URL. Please try again.")
+        await update.message.reply_text("URL already exists in your list.")
+
+
+async def rmurl_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle /rmurl command - Show inline buttons to remove URLs."""
+    if not is_authorized(update):
+        return
+    
+    user_id = get_user_id(update)
+    urls = user_database.get_user_urls(user_id)
+    
+    if not urls:
+        await update.message.reply_text("No URLs to remove. Add URLs with /seturl")
+        return
+    
+    keyboard = []
+    for i, url in enumerate(urls):
+        url_short = url.split('?')[0][-40:] if '?' in url else url[-40:]
+        keyboard.append([InlineKeyboardButton(f"Remove: ...{url_short}", callback_data=f"rmurl_{i}")])
+    
+    keyboard.append([InlineKeyboardButton("Cancel", callback_data="rmurl_cancel")])
+    
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    await update.message.reply_text("Select a URL to remove:", reply_markup=reply_markup)
+
+
+async def rmurl_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle inline button callback for removing URLs."""
+    query = update.callback_query
+    await query.answer()
+    
+    user_id = str(query.from_user.id)
+    
+    if not user_database.is_authorized_user(user_id):
+        await query.edit_message_text("Not authorized.")
+        return
+    
+    data = query.data
+    
+    if data == "rmurl_cancel":
+        await query.edit_message_text("Cancelled.")
+        return
+    
+    if data.startswith("rmurl_"):
+        try:
+            index = int(data.split("_")[1])
+            removed = user_database.remove_user_url(user_id, index)
+            if removed:
+                removed_short = removed[:60] + "..." if len(removed) > 60 else removed
+                await query.edit_message_text(f"Removed URL:\n{removed_short}")
+            else:
+                await query.edit_message_text("URL not found or already removed.")
+        except (ValueError, IndexError):
+            await query.edit_message_text("Error removing URL.")
 
 
 async def setpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -606,75 +655,83 @@ def run_scraper_for_user(user_id: str):
     """Run the scraper for a specific user with their isolated configuration."""
     import scraper
     
-    filtered_url = user_database.get_user_url(user_id)
+    urls = user_database.get_user_urls(user_id)
     pincodes = user_database.get_user_pincodes(user_id)
     
-    if not filtered_url:
-        print(f"[SCRAPER] No URL configured for user {user_id} - skipping")
+    if not urls:
+        print(f"[SCRAPER] No URLs configured for user {user_id} - skipping")
         return 0
     
     if not pincodes:
         print(f"[SCRAPER] No pincodes configured for user {user_id} - skipping delivery checks")
     
     print(f"\n[SCRAPER] Starting check for user {user_id}")
-    print(f"[SCRAPER] URL: {filtered_url[:60]}...")
+    print(f"[SCRAPER] URLs: {len(urls)} configured")
     print(f"[SCRAPER] Pincodes: {', '.join(pincodes) if pincodes else 'None'}")
+    
+    total_deliverable = 0
+    callback = None
+    user_cookies = user_database.get_auth_cookies(user_id)
+    
+    if user_cookies:
+        print(f"[SCRAPER] Using user's auth cookies for API calls")
     
     try:
         scraper_instance = scraper.get_scraper()
-        
-        product_urls = scraper_instance.collect_product_links(filtered_url)
-        
-        if not product_urls:
-            print(f"[SCRAPER] No products found for user {user_id}")
-            return 0
-        
-        new_products = []
-        for product_url in product_urls:
-            if not user_database.is_product_seen(user_id, product_url):
-                new_products.append(product_url)
-        
-        print(f"[SCRAPER] {len(new_products)} new products to process for user {user_id}")
-        
-        if not new_products:
-            return 0
-        
-        total_deliverable = 0
         callback = scraper._new_product_callback
+    except Exception as e:
+        print(f"[SCRAPER] Error getting scraper: {e}")
+        return 0
+    
+    for url_index, filtered_url in enumerate(urls):
+        print(f"[SCRAPER] Processing URL {url_index + 1}/{len(urls)}: {filtered_url[:60]}...")
         
-        user_cookies = user_database.get_auth_cookies(user_id)
-        if user_cookies:
-            print(f"[SCRAPER] Using user's auth cookies for API calls")
-        
-        for product_url in new_products:
-            if callback:
-                try:
-                    callback(product_url)
-                    print(f"[SCRAPER] Sent new product notification for: {product_url}")
-                except Exception as e:
-                    print(f"[SCRAPER] Failed to send notification: {e}")
+        try:
+            product_urls = scraper_instance.collect_product_links(filtered_url)
             
-            product_id = scraper_instance.extract_product_id(product_url)
-            if not product_id:
-                user_database.mark_product_seen(user_id, product_url)
+            if not product_urls:
+                print(f"[SCRAPER] No products found from this URL")
                 continue
             
-            for pincode in pincodes:
-                is_deliverable = scraper_instance.check_delivery_via_api(product_id, pincode, user_cookies)
-                
-                if is_deliverable:
-                    is_new = user_database.save_delivery_result(user_id, product_url, pincode)
-                    if is_new:
-                        total_deliverable += 1
-                        print(f"[SCRAPER] DELIVERY AVAILABLE for user {user_id}: {product_url} -> {pincode}")
+            new_products = []
+            for product_url in product_urls:
+                if not user_database.is_product_seen(user_id, product_url):
+                    new_products.append(product_url)
             
-            user_database.mark_product_seen(user_id, product_url)
-        
-        return total_deliverable
-        
-    except Exception as e:
-        print(f"[SCRAPER] Error for user {user_id}: {e}")
-        return 0
+            print(f"[SCRAPER] {len(new_products)} new products from this URL")
+            
+            if not new_products:
+                continue
+            
+            for product_url in new_products:
+                if callback:
+                    try:
+                        callback(product_url)
+                        print(f"[SCRAPER] Sent notification for: {product_url}")
+                    except Exception as e:
+                        print(f"[SCRAPER] Failed to send notification: {e}")
+                
+                product_id = scraper_instance.extract_product_id(product_url)
+                if not product_id:
+                    user_database.mark_product_seen(user_id, product_url)
+                    continue
+                
+                for pincode in pincodes:
+                    is_deliverable = scraper_instance.check_delivery_via_api(product_id, pincode, user_cookies)
+                    
+                    if is_deliverable:
+                        is_new = user_database.save_delivery_result(user_id, product_url, pincode)
+                        if is_new:
+                            total_deliverable += 1
+                            print(f"[SCRAPER] DELIVERY AVAILABLE: {product_url} -> {pincode}")
+                
+                user_database.mark_product_seen(user_id, product_url)
+                
+        except Exception as e:
+            print(f"[SCRAPER] Error processing URL: {e}")
+            continue
+    
+    return total_deliverable
 
 
 async def post_init(application: Application):
@@ -708,9 +765,9 @@ def main():
     
     for user_id in user_database.get_all_authorized_users():
         data = user_database.load_user_data(user_id)
-        url_configured = "Yes" if data.get("monitorUrl") else "No"
+        urls = data.get("monitorUrls", [])
         pincodes_count = len(data.get("pincodes", []))
-        print(f"[DB] User {user_id}: URL={url_configured}, Pincodes={pincodes_count}")
+        print(f"[DB] User {user_id}: URLs={len(urls)}, Pincodes={pincodes_count}")
     
     app = Application.builder().token(config.TELEGRAM_BOT_TOKEN).post_init(post_init).build()
     
@@ -720,6 +777,9 @@ def main():
     app.add_handler(CommandHandler("mystatus", mystatus_command))
     app.add_handler(CommandHandler("seturl", seturl_command))
     app.add_handler(CommandHandler("Seturl", seturl_command))
+    app.add_handler(CommandHandler("rmurl", rmurl_command))
+    app.add_handler(CommandHandler("Rmurl", rmurl_command))
+    app.add_handler(CallbackQueryHandler(rmurl_callback, pattern="^rmurl_"))
     app.add_handler(CommandHandler("setpin", setpin_command))
     app.add_handler(CommandHandler("rmpin", rmpin_command))
     app.add_handler(CommandHandler("listpin", listpin_command))

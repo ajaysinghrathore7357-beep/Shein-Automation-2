@@ -17,7 +17,7 @@ def get_default_user_data(user_id: str) -> Dict[str, Any]:
     """Return default structure for a new user."""
     return {
         "userId": user_id,
-        "monitorUrl": None,
+        "monitorUrls": [],
         "pincodes": [],
         "authCookies": None,
         "lastKnownStock": 0,
@@ -56,6 +56,11 @@ def load_user_data(user_id: str) -> Dict[str, Any]:
                     data["deliveries"] = []
                 if "settings" not in data:
                     data["settings"] = {}
+                if "monitorUrls" not in data:
+                    old_url = data.get("monitorUrl")
+                    data["monitorUrls"] = [old_url] if old_url else []
+                    if "monitorUrl" in data:
+                        del data["monitorUrl"]
                 return data
         except json.JSONDecodeError:
             print(f"[USER_DB] Error reading {file_path}, creating new")
@@ -89,17 +94,34 @@ def get_all_authorized_users() -> List[str]:
     return AUTHORIZED_USERS.copy()
 
 
-def get_user_url(user_id: str) -> Optional[str]:
-    """Get the monitor URL for a user."""
+def get_user_urls(user_id: str) -> List[str]:
+    """Get all monitor URLs for a user."""
     data = load_user_data(user_id)
-    return data.get("monitorUrl")
+    return data.get("monitorUrls", [])
 
 
-def set_user_url(user_id: str, url: str) -> bool:
-    """Set the monitor URL for a user."""
+def add_user_url(user_id: str, url: str) -> bool:
+    """Add a monitor URL for a user. Returns True if added, False if already exists."""
     data = load_user_data(user_id)
-    data["monitorUrl"] = url
-    return save_user_data(user_id, data)
+    urls = data.get("monitorUrls", [])
+    if url not in urls:
+        urls.append(url)
+        data["monitorUrls"] = urls
+        save_user_data(user_id, data)
+        return True
+    return False
+
+
+def remove_user_url(user_id: str, url_index: int) -> Optional[str]:
+    """Remove a monitor URL by index. Returns the removed URL or None."""
+    data = load_user_data(user_id)
+    urls = data.get("monitorUrls", [])
+    if 0 <= url_index < len(urls):
+        removed = urls.pop(url_index)
+        data["monitorUrls"] = urls
+        save_user_data(user_id, data)
+        return removed
+    return None
 
 
 def get_auth_cookies(user_id: str) -> Optional[str]:

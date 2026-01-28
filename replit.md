@@ -20,26 +20,30 @@ Both users can independently configure their URLs and pincodes. Data is fully is
 ## How to Run
 1. Set environment variable: `TELEGRAM_BOT_TOKEN`
 2. Run `python bot.py`
-3. Each user configures via Telegram: `/seturl`, `/setpin`
+3. Each user configures via Telegram: `/seturl`, `/setpin`, `/settoken`
 4. Bot runs auto-checks every 5 minutes for all users
 
 ## Telegram Commands
 | Command | Description |
 |---------|-------------|
 | `/start` | Welcome message |
-| `/status` | View MEN/WOMEN stock counts |
+| `/status` | View MEN/WOMEN stock counts (requires auth cookies) |
 | `/mystatus` | View your personal configuration |
-| `/seturl <url>` | Set your SHEIN filtered URL |
-| `/Seturl <url>` | Alias for /seturl |
+| `/seturl <url>` | Add a SHEIN filtered URL (supports multiple URLs) |
+| `/seturl` | View all your configured URLs |
+| `/rmurl` | Remove URLs with inline buttons |
 | `/setpin <codes>` | Add pincodes |
 | `/rmpin <codes>` | Remove pincodes |
 | `/listpin` | List all pincodes |
-| `/settoken` | Set SHEIN auth cookies for API access |
+| `/settoken <cookies>` | Set SHEIN auth cookies for API access |
 | `/check` | Manual check now |
 | `/help` | Show help |
 
 ## Key Features
 - **Multi-user support** with fully isolated data per user
+- **Multiple URLs per user** - monitor several filtered pages at once
+- `/rmurl` with inline buttons for easy URL removal
+- `/status` uses SHEIN API for accurate MEN/WOMEN stock counts
 - Automatic scheduled checks (configurable interval, default 5 min)
 - Sequential processing with global lock prevents race conditions
 - Only processes new/unseen products
@@ -47,7 +51,6 @@ Both users can independently configure their URLs and pincodes. Data is fully is
 - Silent when no matches (no spam)
 - Per-user JSON database files in `data/` directory
 - Headless browser for server environment
-- `/status` endpoint shows MEN and WOMEN category stock counts
 
 ## Per-User Data Storage
 Each user gets their own JSON file:
@@ -56,7 +59,7 @@ Each user gets their own JSON file:
 
 Each file stores:
 - userId
-- monitorUrl
+- monitorUrls (list of URLs)
 - pincodes
 - authCookies
 - lastKnownStock
@@ -64,10 +67,11 @@ Each file stores:
 - seenProducts
 - deliveries
 
-## /status Endpoint URLs
-The `/status` command fetches stock counts from:
-- MEN: https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AMen
-- WOMEN: https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AWomen
+## /status API Endpoint
+The `/status` command fetches stock counts via SHEIN API:
+- Uses user's auth cookies for authentication
+- Returns accurate total counts for MEN and WOMEN categories
+- Requires `/settoken` to be configured first
 
 ## Environment Variables
 | Variable | Description |
@@ -83,17 +87,19 @@ The `/status` command fetches stock counts from:
 - Global lock ensures only one check runs at a time
 - Per-user callbacks route notifications to correct user
 - Auto-check processes all users sequentially
+- All URLs for a user are processed in sequence during each check
 
 ## Recent Changes
+- 2026-01-28: Added multiple URL support per user
+- 2026-01-28: Added /rmurl command with inline buttons
+- 2026-01-28: Updated /status to use SHEIN API for accurate counts
 - 2026-01-28: Implemented multi-user support with isolated JSON storage
-- 2026-01-28: Added /status endpoint for MEN/WOMEN stock counts
 - 2026-01-28: Added /mystatus command for personal configuration
 - 2026-01-28: Per-user notification queues with closure-based callbacks
 - 2026-01-28: Global lock for serialized check processing
-- 2026-01-28: Each user can set their own URL via /seturl
 
 ## API Authentication
-SHEIN India's API requires authentication cookies for delivery checking. To enable this:
+SHEIN India's API requires authentication cookies for delivery checking and /status. To enable this:
 1. Log into sheinindia.in in your browser
 2. Open Developer Tools (F12) > Network tab
 3. Click any request and copy the Cookie header value
