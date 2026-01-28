@@ -34,3 +34,7 @@ outputType = "console"
 
 [userenv.shared]
 PINCODES_TO_CHECK = "335704"
+
+[deployment]
+deploymentTarget = "vm"
+run = ["python", "bot.py"]
