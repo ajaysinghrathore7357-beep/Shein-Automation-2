@@ -121,111 +121,111 @@ class SheinScraper:
     
     def start_otp_login(self, phone_number: str) -> Dict[str, Any]:
         """
-        Start OTP login process by entering phone number and requesting OTP.
+        Start OTP login via SHEIN API - request OTP to be sent to phone.
         Returns status dict with success/error info.
         """
         try:
-            print(f"[LOGIN] Starting OTP login for phone: {phone_number}")
+            print(f"[LOGIN] Starting API-based OTP login for phone: {phone_number}")
             
-            # Navigate to login page
-            self.page.goto("https://www.sheinindia.in/user/auth/login", wait_until='domcontentloaded', timeout=30000)
-            self._random_delay(2, 3)
+            headers = {
+                'authority': 'www.sheinindia.in',
+                'accept': 'application/json',
+                'content-type': 'application/json',
+                'origin': 'https://www.sheinindia.in',
+                'referer': 'https://www.sheinindia.in/login?referrer=/my-account/',
+                'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+                'x-tenant-id': 'SHEIN'
+            }
             
-            # Look for phone/mobile login option
-            phone_tab = self.page.locator('text=/phone|mobile|otp/i').first
-            if phone_tab.count() > 0:
-                phone_tab.click()
-                self._random_delay(1, 2)
+            # Step 1: Check if account exists
+            check_resp = requests.post(
+                'https://www.sheinindia.in/api/auth/accountCheck',
+                headers=headers,
+                json={"mobileNumber": phone_number},
+                timeout=15
+            )
+            print(f"[LOGIN] Account check response: {check_resp.status_code}")
             
-            # Find phone input field
-            phone_input = self.page.locator('input[type="tel"], input[name*="phone"], input[name*="mobile"], input[placeholder*="phone"], input[placeholder*="mobile"]').first
-            if phone_input.count() == 0:
-                # Try alternative selectors
-                phone_input = self.page.locator('input[type="text"]').first
+            # Step 2: Request OTP
+            otp_resp = requests.post(
+                'https://www.sheinindia.in/api/auth/generateLoginOTP',
+                headers=headers,
+                json={"mobileNumber": phone_number},
+                timeout=15
+            )
+            print(f"[LOGIN] OTP request response: {otp_resp.status_code}")
             
-            if phone_input.count() == 0:
-                return {"success": False, "error": "Could not find phone input field"}
-            
-            # Clear and enter phone number
-            phone_input.click()
-            phone_input.fill("")
-            self._random_delay(0.5, 1)
-            phone_input.fill(phone_number)
-            self._random_delay(1, 2)
-            
-            # Click Get OTP / Send OTP button
-            otp_button = self.page.locator('button:has-text("OTP"), button:has-text("Send"), button:has-text("Get"), button:has-text("Continue")').first
-            if otp_button.count() == 0:
-                otp_button = self.page.locator('button[type="submit"]').first
-            
-            if otp_button.count() == 0:
-                return {"success": False, "error": "Could not find OTP request button"}
-            
-            otp_button.click()
-            self._random_delay(2, 3)
-            
-            # Check for error messages
-            error_msg = self.page.locator('.error, .alert-error, [class*="error"]').first
-            if error_msg.count() > 0:
-                error_text = error_msg.inner_text()
-                if error_text and len(error_text) > 5:
-                    return {"success": False, "error": f"SHEIN error: {error_text}"}
-            
-            print(f"[LOGIN] OTP requested for {phone_number}")
-            return {"success": True, "message": "OTP sent to your phone. Use /otp <code> to complete login."}
+            if otp_resp.status_code == 200:
+                print(f"[LOGIN] OTP sent to {phone_number}")
+                return {"success": True, "message": "OTP sent to your phone"}
+            else:
+                error_text = otp_resp.text[:200] if otp_resp.text else "Unknown error"
+                return {"success": False, "error": f"Failed to send OTP: {error_text}"}
             
         except Exception as e:
-            print(f"[LOGIN] Error starting OTP login: {e}")
+            print(f"[LOGIN] Error requesting OTP: {e}")
             return {"success": False, "error": str(e)}
     
-    def complete_otp_login(self, otp_code: str) -> Dict[str, Any]:
+    def complete_otp_login(self, phone_number: str, otp_code: str) -> Dict[str, Any]:
         """
-        Complete OTP login by entering the OTP code.
-        Returns status dict with success/error info.
+        Complete OTP login via SHEIN API by submitting phone and OTP.
+        Returns status dict with success/error info and cookies if successful.
         """
         try:
-            print(f"[LOGIN] Completing login with OTP: {otp_code}")
+            print(f"[LOGIN] Completing API login with OTP for {phone_number}")
             
-            # Find OTP input field
-            otp_input = self.page.locator('input[type="tel"], input[name*="otp"], input[name*="code"], input[placeholder*="OTP"], input[placeholder*="code"], input[maxlength="6"], input[maxlength="4"]').first
+            session = requests.Session()
             
-            if otp_input.count() == 0:
-                # Try to find any visible input that might be OTP
-                otp_input = self.page.locator('input:visible').first
+            headers = {
+                'authority': 'www.sheinindia.in',
+                'accept': 'application/json',
+                'content-type': 'application/json',
+                'origin': 'https://www.sheinindia.in',
+                'referer': 'https://www.sheinindia.in/login/otp?referrer=/my-account/',
+                'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+                'x-tenant-id': 'SHEIN'
+            }
             
-            if otp_input.count() == 0:
-                return {"success": False, "error": "Could not find OTP input field. Please start login again with /login"}
+            # Submit login with OTP
+            login_resp = session.post(
+                'https://www.sheinindia.in/api/auth/login',
+                headers=headers,
+                json={"username": phone_number, "otp": otp_code},
+                timeout=15
+            )
+            print(f"[LOGIN] Login response: {login_resp.status_code}")
             
-            # Enter OTP
-            otp_input.click()
-            otp_input.fill("")
-            self._random_delay(0.3, 0.5)
-            otp_input.fill(otp_code)
-            self._random_delay(1, 2)
-            
-            # Click Verify/Submit button
-            verify_button = self.page.locator('button:has-text("Verify"), button:has-text("Submit"), button:has-text("Login"), button:has-text("Sign"), button:has-text("Continue")').first
-            if verify_button.count() == 0:
-                verify_button = self.page.locator('button[type="submit"]').first
-            
-            if verify_button.count() > 0:
-                verify_button.click()
-                self._random_delay(3, 5)
-            
-            # Check if login was successful by looking for user indicators
-            self.page.goto("https://www.sheinindia.in/", wait_until='domcontentloaded', timeout=30000)
-            self._random_delay(2, 3)
-            
-            # Check for logged-in indicators
-            user_element = self.page.locator('[class*="user"], [class*="account"], [class*="profile"]').first
-            sign_in_visible = self.page.locator('text=/sign in|log in/i').first
-            
-            if sign_in_visible.count() == 0:
+            if login_resp.status_code == 200:
+                resp_data = login_resp.json()
+                
+                # Extract auth cookies from response
+                cookies_dict = session.cookies.get_dict()
+                
+                # Also extract from response if present
+                if 'accessToken' in resp_data:
+                    cookies_dict['A'] = resp_data['accessToken']
+                if 'refreshToken' in resp_data:
+                    cookies_dict['R'] = resp_data['refreshToken']
+                
+                # Build cookie string for storage
+                all_cookies = "; ".join([f"{k}={v}" for k, v in cookies_dict.items()])
+                
                 self.is_logged_in = True
-                print("[LOGIN] Login successful!")
-                return {"success": True, "message": "Login successful! You are now logged in to SHEIN."}
+                print(f"[LOGIN] Login successful! Got {len(cookies_dict)} cookies")
+                
+                return {
+                    "success": True, 
+                    "message": "Login successful!",
+                    "cookies": all_cookies,
+                    "cookies_dict": cookies_dict
+                }
             else:
-                return {"success": False, "error": "Login may have failed. Please try again."}
+                try:
+                    error_data = login_resp.json()
+                    error_msg = error_data.get('message', error_data.get('error', 'Unknown error'))
+                except:
+                    error_msg = login_resp.text[:200] if login_resp.text else "Unknown error"
+                return {"success": False, "error": f"Login failed: {error_msg}"}
             
         except Exception as e:
             print(f"[LOGIN] Error completing OTP login: {e}")

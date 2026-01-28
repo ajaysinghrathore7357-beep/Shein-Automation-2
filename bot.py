@@ -518,22 +518,18 @@ async def settoken_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def run_login_start(phone_number: str) -> Dict:
-    """Run the login start process in a separate thread."""
+    """Run the login start process - request OTP via API."""
     import scraper as scraper_module
     s = scraper_module.SheinScraper()
-    s.start_browser()
     result = s.start_otp_login(phone_number)
-    # Don't close browser - we need it for OTP completion
     return result
 
 
-def run_login_complete(otp_code: str) -> Dict:
-    """Run the login completion process in a separate thread."""
+def run_login_complete(phone_number: str, otp_code: str) -> Dict:
+    """Run the login completion process - submit OTP via API."""
     import scraper as scraper_module
     s = scraper_module.SheinScraper()
-    s.start_browser()
-    result = s.complete_otp_login(otp_code)
-    s.close_browser()
+    result = s.complete_otp_login(phone_number, otp_code)
     return result
 
 
@@ -543,7 +539,7 @@ async def login_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     user_id = get_user_id(update)
-    global global_check_lock, user_login_state
+    global user_login_state
     
     if not context.args:
         await update.message.reply_text(
@@ -561,34 +557,22 @@ async def login_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Please enter a valid 10-digit phone number.")
         return
     
-    # Check if lock is available
-    if global_check_lock.locked():
-        await update.message.reply_text("A check is in progress. Please wait and try again.")
-        return
+    await update.message.reply_text(f"Requesting OTP for {phone_number}...")
     
-    if not global_check_lock.acquire(blocking=False):
-        await update.message.reply_text("A check is in progress. Please wait and try again.")
-        return
+    loop = asyncio.get_event_loop()
+    result = await loop.run_in_executor(None, run_login_start, phone_number)
     
-    try:
-        await update.message.reply_text(f"Starting login for {phone_number}...\nPlease wait while we request OTP.")
-        
-        loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(scraper_executor, run_login_start, phone_number)
-        
-        if result.get("success"):
-            user_login_state[user_id] = {"phone": phone_number, "waiting_otp": True}
-            await update.message.reply_text(
-                f"OTP sent to {phone_number}!\n\n"
-                "Enter the OTP code using:\n"
-                "/otp <code>\n\n"
-                "Example: /otp 123456"
-            )
-        else:
-            error = result.get("error", "Unknown error")
-            await update.message.reply_text(f"Login failed: {error}")
-    finally:
-        global_check_lock.release()
+    if result.get("success"):
+        user_login_state[user_id] = {"phone": phone_number, "waiting_otp": True}
+        await update.message.reply_text(
+            f"OTP sent to {phone_number}!\n\n"
+            "Enter the OTP code using:\n"
+            "/otp <code>\n\n"
+            "Example: /otp 123456"
+        )
+    else:
+        error = result.get("error", "Unknown error")
+        await update.message.reply_text(f"Failed to request OTP: {error}")
 
 
 async def otp_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -597,7 +581,7 @@ async def otp_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     user_id = get_user_id(update)
-    global global_check_lock, user_login_state
+    global user_login_state
     
     if not context.args:
         await update.message.reply_text(
@@ -615,38 +599,38 @@ async def otp_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     otp_code = context.args[0].strip()
+    phone_number = user_login_state[user_id].get("phone")
     
     if not otp_code.isdigit() or len(otp_code) < 4:
         await update.message.reply_text("Please enter a valid OTP code (4-6 digits).")
         return
     
-    # Check if lock is available
-    if global_check_lock.locked():
-        await update.message.reply_text("A check is in progress. Please wait and try again.")
+    if not phone_number:
+        await update.message.reply_text("Phone number not found. Please start again with /login <phone>")
         return
     
-    if not global_check_lock.acquire(blocking=False):
-        await update.message.reply_text("A check is in progress. Please wait and try again.")
-        return
+    await update.message.reply_text("Verifying OTP... Please wait.")
     
-    try:
-        await update.message.reply_text("Verifying OTP... Please wait.")
+    loop = asyncio.get_event_loop()
+    result = await loop.run_in_executor(None, run_login_complete, phone_number, otp_code)
+    
+    if result.get("success"):
+        user_login_state[user_id] = {"phone": phone_number, "waiting_otp": False, "logged_in": True}
         
-        loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(scraper_executor, run_login_complete, otp_code)
+        # Save cookies for API calls
+        cookies = result.get("cookies", "")
+        if cookies:
+            user_database.set_auth_cookies(user_id, cookies)
+            print(f"[LOGIN] Saved auth cookies for user {user_id}")
         
-        if result.get("success"):
-            user_login_state[user_id] = {"phone": user_login_state[user_id].get("phone"), "waiting_otp": False, "logged_in": True}
-            await update.message.reply_text(
-                "Login successful!\n\n"
-                "You are now logged in to SHEIN. The browser session is saved and will be used for all operations."
-            )
-        else:
-            error = result.get("error", "Unknown error")
-            await update.message.reply_text(f"OTP verification failed: {error}\n\nTry again with /login <phone>")
-            user_login_state[user_id] = {}
-    finally:
-        global_check_lock.release()
+        await update.message.reply_text(
+            "Login successful!\n\n"
+            "Your SHEIN session is saved. Cookies will be used for API calls."
+        )
+    else:
+        error = result.get("error", "Unknown error")
+        await update.message.reply_text(f"OTP verification failed: {error}\n\nTry again with /login <phone>")
+        user_login_state[user_id] = {}
 
 
 async def check_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
