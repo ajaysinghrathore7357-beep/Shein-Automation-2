@@ -4,32 +4,51 @@
 A Telegram bot that automatically monitors SHEIN Verse products for delivery availability. It scrapes new products using Playwright, checks delivery for configured pincodes, and sends instant Telegram notifications.
 
 ## Project Structure
-- `bot.py` - Main entry point with Telegram bot and APScheduler
-- `scraper.py` - Playwright automation for SHEIN scraping
-- `database.py` - SQLite database for tracking seen products and deliveries
-- `config.py` - Configuration settings (env vars and defaults)
-- `README.md` - Setup and usage documentation
+- `bot.py` - Main entry point with Telegram bot, commands, and APScheduler
+- `scraper.py` - Playwright automation for SHEIN scraping (headless mode)
+- `database.py` - SQLite database for pincodes, settings, and tracking
+- `config.py` - Environment configuration (token, chat ID, intervals)
+- `README.md` - User documentation
 
 ## How to Run
-1. Set environment variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `FILTERED_URL`, `PINCODES_TO_CHECK`
+1. Set environment variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
 2. Run `python bot.py`
-3. The bot runs in headless mode and checks automatically
+3. Configure via Telegram: `/seturl`, `/setpin`
+4. Bot runs auto-checks every 5 minutes
+
+## Telegram Commands
+| Command | Description |
+|---------|-------------|
+| `/start` | Welcome message |
+| `/status` | View configuration and stats |
+| `/seturl <url>` | Set SHEIN filtered URL |
+| `/setpin <codes>` | Add pincodes |
+| `/rmpin <codes>` | Remove pincodes |
+| `/listpin` | List all pincodes |
+| `/check` | Manual check now |
+| `/help` | Show help |
 
 ## Key Features
 - Automatic scheduled checks (configurable interval, default 5 min)
 - Only processes new/unseen products
 - Persistent browser session (reuses cookies)
 - Silent when no matches (no spam)
-- SQLite database for state persistence
+- SQLite database for state and configuration persistence
 - Headless browser for server environment
+- Database-backed pincode and URL management
+- Security: Only authorized chat ID can use commands
+
+## Database Tables
+- `deliveries` - Tracks deliverable product/pincode combinations
+- `seen_products` - Tracks processed products to avoid duplicates
+- `pincodes` - User-configured pincodes for delivery checks
+- `settings` - Key-value storage for URL, last check time, etc.
 
 ## Environment Variables
 | Variable | Description |
 |----------|-------------|
 | TELEGRAM_BOT_TOKEN | Bot token from @BotFather |
-| TELEGRAM_CHAT_ID | Your chat ID from @userinfobot (default: 7194175926) |
-| FILTERED_URL | SHEIN Verse filtered URL |
-| PINCODES_TO_CHECK | Comma-separated pincodes (default: 110001,400001,560001) |
+| TELEGRAM_CHAT_ID | Your chat ID (only this user can control bot) |
 | CHECK_INTERVAL_MINUTES | Check frequency (default: 5) |
 | MAX_PRODUCTS | Max products per check (default: 30) |
 
@@ -38,13 +57,13 @@ A Telegram bot that automatically monitors SHEIN Verse products for delivery ava
 - Runs in headless mode (no display required)
 - Browser data stored in ./browser_data/
 - Database stored in ./shein_monitor.db
-
-## Known Limitations
-- Size selectors and pincode input fields may need customization for different SHEIN page layouts
-- Website changes may require selector updates
+- Pincodes and URL read from database on each check
+- Auto-check runs independently without commands
 
 ## Recent Changes
-- 2026-01-28: Added headless mode for server environment
-- 2026-01-28: Updated size and pincode selectors for SHEIN India
-- 2026-01-28: Fixed duplicate notification logic
-- 2026-01-27: Initial implementation
+- 2026-01-28: Added database-backed pincode management (/setpin, /rmpin, /listpin)
+- 2026-01-28: Added database-backed URL management (/seturl)
+- 2026-01-28: Added /status command with last/next check times
+- 2026-01-28: Added security check (only authorized chat ID)
+- 2026-01-28: Scraper now reads pincodes/URL from database dynamically
+- 2026-01-28: Auto-check runs on schedule without requiring commands
