@@ -54,9 +54,10 @@ def get_user_id(update: Update) -> str:
 def fetch_stock_count_with_playwright(url: str) -> int:
     """
     Fetch the total available stock count from a SHEIN category URL using Playwright.
-    Uses the same browser as the main scraper for consistency.
+    Scrolls to load all products and counts them.
     """
     import scraper
+    import time
     
     try:
         scraper_instance = scraper.get_scraper()
@@ -68,20 +69,42 @@ def fetch_stock_count_with_playwright(url: str) -> int:
         scraper_instance.page.wait_for_selector('a[href*="/p/"]', timeout=15000)
         scraper_instance._random_delay(1, 2)
         
-        links = scraper_instance.page.locator('a[href*="/p/"]').all()
+        page_content = scraper_instance.page.content()
+        total_match = re.search(r'"total"\s*:\s*(\d+)', page_content)
+        if total_match:
+            total_count = int(total_match.group(1))
+            print(f"[STATUS] Found total count from page data: {total_count}")
+            return total_count
         
         product_urls = set()
-        for link in links:
-            try:
-                href = link.get_attribute('href')
-                if href and '/p/' in href:
-                    base_url = href.split('?')[0]
-                    product_urls.add(base_url)
-            except Exception:
-                continue
+        max_scrolls = 10
+        last_count = 0
+        
+        for scroll in range(max_scrolls):
+            links = scraper_instance.page.locator('a[href*="/p/"]').all()
+            
+            for link in links:
+                try:
+                    href = link.get_attribute('href')
+                    if href and '/p/' in href:
+                        base_url = href.split('?')[0]
+                        product_urls.add(base_url)
+                except Exception:
+                    continue
+            
+            current_count = len(product_urls)
+            print(f"[STATUS] Scroll {scroll + 1}: Found {current_count} products so far")
+            
+            if current_count == last_count:
+                break
+            
+            last_count = current_count
+            
+            scraper_instance.page.evaluate("window.scrollBy(0, 1000)")
+            time.sleep(1.5)
         
         count = len(product_urls)
-        print(f"[STATUS] Found {count} products")
+        print(f"[STATUS] Final count: {count} products")
         return count
         
     except Exception as e:
@@ -617,7 +640,16 @@ def run_scraper_for_user(user_id: str):
             return 0
         
         total_deliverable = 0
+        callback = scraper._new_product_callback
+        
         for product_url in new_products:
+            if callback:
+                try:
+                    callback(product_url)
+                    print(f"[SCRAPER] Sent new product notification for: {product_url}")
+                except Exception as e:
+                    print(f"[SCRAPER] Failed to send notification: {e}")
+            
             product_id = scraper_instance.extract_product_id(product_url)
             if not product_id:
                 user_database.mark_product_seen(user_id, product_url)
