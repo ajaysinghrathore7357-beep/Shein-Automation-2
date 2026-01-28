@@ -448,9 +448,9 @@ class SheinScraper:
             print(f"\n[{i}/{len(new_products)}] ", end="")
             
             # INSTANT NOTIFICATION: Notify about new product immediately
-            if self.new_product_callback:
+            if _new_product_callback:
                 try:
-                    self.new_product_callback(product_url)
+                    _new_product_callback(product_url)
                     print(f"[SCRAPER] Sent new product notification")
                 except Exception as e:
                     print(f"[SCRAPER] Failed to send notification: {e}")
@@ -483,6 +483,13 @@ class SheinScraper:
 
 # Global scraper instance (reused for session persistence)
 _scraper_instance: Optional[SheinScraper] = None
+_new_product_callback = None  # Module-level callback for new products
+
+
+def set_new_product_callback(callback):
+    """Set callback function for new product notifications."""
+    global _new_product_callback
+    _new_product_callback = callback
 
 
 def get_scraper() -> SheinScraper:

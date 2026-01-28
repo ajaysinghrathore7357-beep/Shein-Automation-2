@@ -381,9 +381,8 @@ async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_
         except queue.Empty:
             break
     
-    # Set up callback for instant notifications
-    scraper_instance = scraper.get_scraper()
-    scraper_instance.set_new_product_callback(new_product_callback)
+    # Set up callback for instant notifications (will be applied inside executor)
+    scraper.set_new_product_callback(new_product_callback)
     
     # Start notification processor task
     stop_event = threading.Event()
