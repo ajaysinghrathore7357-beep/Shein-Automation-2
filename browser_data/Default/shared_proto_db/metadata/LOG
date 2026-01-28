@@ -1,3 +1,2 @@
-2026/01/28-05:43:31.584 2ee9 Reusing MANIFEST /home/runner/workspace/browser_data/Default/shared_proto_db/metadata/MANIFEST-000001
-2026/01/28-05:43:31.585 2ee9 Recovering log #3
-2026/01/28-05:43:31.585 2ee9 Reusing old log /home/runner/workspace/browser_data/Default/shared_proto_db/metadata/000003.log 
+2026/01/28-16:42:13.089 114 Creating DB /home/runner/workspace/browser_data/Default/shared_proto_db/metadata since it was missing.
+2026/01/28-16:42:13.094 114 Reusing MANIFEST /home/runner/workspace/browser_data/Default/shared_proto_db/metadata/MANIFEST-000001
