@@ -17,7 +17,7 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "7194175926")
 # Scraping Configuration
 MAX_PRODUCTS = int(os.environ.get("MAX_PRODUCTS", "30"))
 CACHE_EXPIRY_MINUTES = int(os.environ.get("CACHE_EXPIRY_MINUTES", "10"))
-CHECK_INTERVAL_MINUTES = int(os.environ.get("CHECK_INTERVAL_MINUTES", "5"))
+CHECK_INTERVAL_MINUTES = int(os.environ.get("CHECK_INTERVAL_MINUTES", "2"))
 
 # Human-like delays (in seconds)
 DEFAULT_WAIT_MIN = 1.5

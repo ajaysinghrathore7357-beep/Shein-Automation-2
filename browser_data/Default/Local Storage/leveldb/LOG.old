@@ -1,3 +1,5 @@
-2026/01/28-20:29:02.250 62b6 Reusing MANIFEST /home/runner/workspace/browser_data/Default/Local Storage/leveldb/MANIFEST-000001
-2026/01/28-20:29:02.256 62b6 Recovering log #63
-2026/01/28-20:29:02.257 62b6 Reusing old log /home/runner/workspace/browser_data/Default/Local Storage/leveldb/000063.log 
+2026/01/28-20:48:48.570 6da5 Reusing MANIFEST /home/runner/workspace/browser_data/Default/Local Storage/leveldb/MANIFEST-000001
+2026/01/28-20:48:48.576 6da5 Recovering log #69
+2026/01/28-20:48:48.577 6da5 Level-0 table #72: started
+2026/01/28-20:48:48.583 6da5 Level-0 table #72: 14887 bytes OK
+2026/01/28-20:48:48.601 6da5 Delete type=0 #69

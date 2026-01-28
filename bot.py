@@ -24,7 +24,7 @@ user_check_in_progress = {}
 user_notification_queues = {}
 user_login_state = {}  # Track login state per user: {user_id: {"phone": "...", "waiting_otp": True}}
 next_check_time = None
-global_check_lock = threading.Lock()
+global_check_lock = None  # Will be initialized as asyncio.Lock in post_init
 
 def get_user_queue(user_id: str):
     """Get or create a notification queue for a user."""
@@ -53,69 +53,6 @@ def get_user_id(update: Update) -> str:
     return str(update.effective_chat.id)
 
 
-def fetch_stock_count_with_playwright(gender: str) -> int:
-    """
-    Fetch the total available stock count from SHEIN using Playwright browser.
-    Uses persistent browser context to bypass CDN protection.
-    """
-    from playwright.sync_api import sync_playwright
-    import re
-    
-    url = f"https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3A{gender}&gridColumns=2&segmentIds=16%2C19%2C10&customerType=New&includeUnratedProducts=false&customertype=New"
-    browser_dir = "./browser_data"
-    chromium_path = "/nix/store/qa9cnw4v5xkxyip6mb9kxqfq1z4x2dx1-chromium-138.0.7204.100/bin/chromium"
-    
-    try:
-        print(f"[STATUS] Fetching {gender} count via Playwright...")
-        
-        # Clean up stale locks
-        import os
-        for lock in ['SingletonLock', 'SingletonCookie', 'SingletonSocket']:
-            lock_path = os.path.join(browser_dir, lock)
-            if os.path.exists(lock_path):
-                try:
-                    os.remove(lock_path)
-                except:
-                    pass
-        
-        with sync_playwright() as p:
-            # Use persistent context like scraper does
-            context = p.chromium.launch_persistent_context(
-                user_data_dir=browser_dir,
-                executable_path=chromium_path,
-                headless=True,
-                viewport={'width': 1280, 'height': 800},
-                user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                locale='en-IN',
-                timezone_id='Asia/Kolkata',
-                args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
-            )
-            
-            page = context.new_page()
-            page.goto(url, wait_until='networkidle', timeout=60000)
-            page.wait_for_timeout(3000)
-            
-            count = 0
-            # Count product links on page
-            products = page.query_selector_all('a[href*="/product/"]')
-            if products:
-                count = len(products)
-            
-            # Also look for total count text
-            body_text = page.inner_text('body')
-            match = re.search(r'(\d+)\s*(?:products?|items?|results?)', body_text, re.IGNORECASE)
-            if match:
-                count = int(match.group(1))
-            
-            context.close()
-            print(f"[STATUS] {gender}: {count} products (Playwright)")
-            return count
-            
-    except Exception as e:
-        print(f"[STATUS] Error fetching {gender} count: {e}")
-        return 0
-
-
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle /start command - Welcome message and setup instructions."""
     if not is_authorized(update):
@@ -129,7 +66,6 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"Welcome User: {user_id}\n\n"
         "I automatically check SHEIN Verse products and notify you when they're available for delivery to your pincode.\n\n"
         "COMMANDS:\n"
-        "/status - View stock counts for MEN/WOMEN categories\n"
         "/mystatus - View your personal configuration\n"
         "/seturl <url> - Set your SHEIN filtered URL\n"
         "/setpin <codes> - Add pincodes\n"
@@ -163,7 +99,6 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/rmpin <codes> - Remove pincodes\n"
         "/listpin - List all pincodes\n\n"
         "MONITORING:\n"
-        "/status - View MEN/WOMEN stock counts\n"
         "/mystatus - View your configuration\n"
         "/check - Run manual check now\n\n"
         "TIPS:\n"
@@ -173,51 +108,6 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(help_text)
 
 
-async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /status command - Show MEN/WOMEN stock counts using Playwright."""
-    if not is_authorized(update):
-        return
-    
-    global global_check_lock
-    
-    # Check if a check is in progress
-    if global_check_lock.locked():
-        await update.message.reply_text(
-            "A check is currently in progress. Please wait and try again in a minute."
-        )
-        return
-    
-    # Try to acquire lock
-    if not global_check_lock.acquire(blocking=False):
-        await update.message.reply_text(
-            "A check is currently in progress. Please wait and try again in a minute."
-        )
-        return
-    
-    try:
-        await update.message.reply_text("Fetching stock counts (this may take ~60 seconds)...")
-        
-        men_count = await asyncio.to_thread(fetch_stock_count_with_playwright, "Men")
-        women_count = await asyncio.to_thread(fetch_stock_count_with_playwright, "Women")
-    finally:
-        global_check_lock.release()
-    
-    if men_count == 0 and women_count == 0:
-        await update.message.reply_text(
-            "Could not fetch stock counts. The browser may be blocked.\n"
-            "Try again later or use /check to run a product check instead."
-        )
-        return
-    
-    status_text = (
-        "SHEIN Verse Stock Status\n\n"
-        f"MEN: {men_count} products available\n"
-        f"WOMEN: {women_count} products available\n\n"
-        f"TOTAL: {men_count + women_count} products\n\n"
-        f"Checked at: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
-    )
-    
-    await update.message.reply_text(status_text)
 
 
 async def mystatus_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -735,8 +625,7 @@ async def process_notification_queue(bot, chat_id: int, user_id: str, stop_event
 async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_empty: bool = False):
     """
     Run a product check for a specific user with their isolated data.
-    Each user gets their own callback closure for complete isolation.
-    Uses global lock to prevent any concurrent checks.
+    Uses async lock for non-blocking operation - bot remains responsive.
     """
     global global_check_lock
     import scraper
@@ -744,7 +633,10 @@ async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.D
     if is_user_check_in_progress(user_id):
         return
     
-    if not global_check_lock.acquire(blocking=False):
+    if global_check_lock is None:
+        global_check_lock = asyncio.Lock()
+    
+    if global_check_lock.locked():
         if not silent_if_empty:
             bot = context.bot if context else Bot(token=config.TELEGRAM_BOT_TOKEN)
             await bot.send_message(chat_id=chat_id, text="Another check is in progress. Please wait...")
@@ -767,39 +659,36 @@ async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.D
     notification_task = asyncio.create_task(process_notification_queue(bot, chat_id, user_id, stop_event))
     
     try:
-        print(f"\n{'='*50}")
-        print(f"[BOT] Check started for user {user_id} at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-        print(f"{'='*50}")
-        
-        # Run scraper in subprocess to completely isolate from asyncio
-        process = await asyncio.create_subprocess_exec(
-            'python', 'run_scraper.py', user_id,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        
-        # Log stderr (debug output)
-        if stderr:
-            for line in stderr.decode().strip().split('\n'):
-                if line:
-                    print(line)
-        
-        # Parse result
-        if stdout:
-            try:
-                result = json.loads(stdout.decode().strip())
-                new_count = result.get('new_products', 0)
-                products = result.get('products', [])
-                
-                # Send notifications for new products
-                for product_url in products:
-                    user_queue = get_user_queue(user_id)
-                    user_queue.put(product_url)
-                
-                print(f"[BOT] Scraper found {new_count} new products")
-            except json.JSONDecodeError:
-                print(f"[BOT] Could not parse scraper output: {stdout.decode()[:100]}")
+        async with global_check_lock:
+            print(f"\n{'='*50}")
+            print(f"[BOT] Check started for user {user_id} at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+            print(f"{'='*50}")
+            
+            process = await asyncio.create_subprocess_exec(
+                'python', 'run_scraper.py', user_id,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            stdout, stderr = await process.communicate()
+            
+            if stderr:
+                for line in stderr.decode().strip().split('\n'):
+                    if line:
+                        print(line)
+            
+            if stdout:
+                try:
+                    result = json.loads(stdout.decode().strip())
+                    new_count = result.get('new_products', 0)
+                    products = result.get('products', [])
+                    
+                    for product_url in products:
+                        user_queue = get_user_queue(user_id)
+                        user_queue.put(product_url)
+                    
+                    print(f"[BOT] Scraper found {new_count} new products")
+                except json.JSONDecodeError:
+                    print(f"[BOT] Could not parse scraper output: {stdout.decode()[:100]}")
         
         stop_event.set()
         await asyncio.sleep(0.5)
@@ -853,10 +742,6 @@ async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.D
             pass
         set_user_check_in_progress(user_id, False)
         scraper.set_new_product_callback(None)
-        try:
-            global_check_lock.release()
-        except Exception:
-            pass
 
 
 def run_scraper_for_user(user_id: str):
@@ -944,7 +829,9 @@ def run_scraper_for_user(user_id: str):
 
 async def post_init(application: Application):
     """Called after the application is initialized."""
-    global next_check_time
+    global next_check_time, global_check_lock
+    
+    global_check_lock = asyncio.Lock()
     
     job_queue = application.job_queue
     
@@ -981,7 +868,6 @@ def main():
     
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
-    app.add_handler(CommandHandler("status", status_command))
     app.add_handler(CommandHandler("mystatus", mystatus_command))
     app.add_handler(CommandHandler("seturl", seturl_command))
     app.add_handler(CommandHandler("Seturl", seturl_command))

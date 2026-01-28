@@ -28,9 +28,8 @@ Both users can independently configure their URLs and pincodes. Data is fully is
 | Command | Description |
 |---------|-------------|
 | `/start` | Welcome message |
-| `/login <phone>` | Start SHEIN OTP login |
+| `/login <phone>` | Start SHEIN OTP login (uses Selenium browser) |
 | `/otp <code>` | Complete login with OTP code |
-| `/status` | View MEN/WOMEN stock counts |
 | `/mystatus` | View your personal configuration |
 | `/seturl <url>` | Add a SHEIN filtered URL (supports multiple URLs) |
 | `/seturl` | View all your configured URLs |
@@ -97,12 +96,14 @@ Each file stores:
 - Concurrent updates enabled for responsive bot during checks
 
 ## Recent Changes
+- 2026-01-28: Changed to Selenium-based login (bypasses CDN blocks)
+- 2026-01-28: Reduced auto-check interval to 2 minutes
+- 2026-01-28: Removed /status command
+- 2026-01-28: Switched to async locks for fully responsive bot
 - 2026-01-28: Added OTP login with /login and /otp commands
 - 2026-01-28: Enabled concurrent updates for responsive bot
 - 2026-01-28: Added multiple URL support per user
 - 2026-01-28: Added /rmurl command with inline buttons
-- 2026-01-28: Updated /status to use Playwright for stock counts
 - 2026-01-28: Implemented multi-user support with isolated JSON storage
 - 2026-01-28: Added /mystatus command for personal configuration
 - 2026-01-28: Per-user notification queues with closure-based callbacks
-- 2026-01-28: Global lock for serialized check processing
