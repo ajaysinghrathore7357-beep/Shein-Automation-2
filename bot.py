@@ -10,6 +10,7 @@ import queue
 import threading
 import requests
 import re
+import concurrent.futures
 from datetime import datetime, timedelta
 from telegram import Update, Bot, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, ContextTypes, CallbackQueryHandler
@@ -17,6 +18,8 @@ from telegram.error import TelegramError
 from typing import Dict
 import config
 import user_database
+
+scraper_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="scraper")
 
 user_check_in_progress = {}
 user_notification_queues = {}
@@ -196,8 +199,8 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Fetching stock counts (this may take ~60 seconds)...")
         
         loop = asyncio.get_event_loop()
-        men_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Men")
-        women_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Women")
+        men_count = await loop.run_in_executor(scraper_executor, fetch_stock_count_with_playwright, "Men")
+        women_count = await loop.run_in_executor(scraper_executor, fetch_stock_count_with_playwright, "Women")
     finally:
         global_check_lock.release()
     
@@ -571,7 +574,7 @@ async def login_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"Starting login for {phone_number}...\nPlease wait while we request OTP.")
         
         loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(None, run_login_start, phone_number)
+        result = await loop.run_in_executor(scraper_executor, run_login_start, phone_number)
         
         if result.get("success"):
             user_login_state[user_id] = {"phone": phone_number, "waiting_otp": True}
@@ -630,7 +633,7 @@ async def otp_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Verifying OTP... Please wait.")
         
         loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(None, run_login_complete, otp_code)
+        result = await loop.run_in_executor(scraper_executor, run_login_complete, otp_code)
         
         if result.get("success"):
             user_login_state[user_id] = {"phone": user_login_state[user_id].get("phone"), "waiting_otp": False, "logged_in": True}
@@ -763,7 +766,7 @@ async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.D
         print(f"{'='*50}")
         
         loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, lambda: run_scraper_for_user(user_id))
+        await loop.run_in_executor(scraper_executor, lambda: run_scraper_for_user(user_id))
         
         stop_event.set()
         await asyncio.sleep(0.5)
