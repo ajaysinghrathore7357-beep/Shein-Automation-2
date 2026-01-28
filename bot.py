@@ -10,7 +10,8 @@ import queue
 import threading
 import requests
 import re
-import concurrent.futures
+import subprocess
+import json
 from datetime import datetime, timedelta
 from telegram import Update, Bot, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, ContextTypes, CallbackQueryHandler
@@ -18,8 +19,6 @@ from telegram.error import TelegramError
 from typing import Dict
 import config
 import user_database
-
-scraper_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="scraper")
 
 user_check_in_progress = {}
 user_notification_queues = {}
@@ -198,9 +197,8 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         await update.message.reply_text("Fetching stock counts (this may take ~60 seconds)...")
         
-        loop = asyncio.get_event_loop()
-        men_count = await loop.run_in_executor(scraper_executor, fetch_stock_count_with_playwright, "Men")
-        women_count = await loop.run_in_executor(scraper_executor, fetch_stock_count_with_playwright, "Women")
+        men_count = await asyncio.to_thread(fetch_stock_count_with_playwright, "Men")
+        women_count = await asyncio.to_thread(fetch_stock_count_with_playwright, "Women")
     finally:
         global_check_lock.release()
     
@@ -757,14 +755,35 @@ async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.D
         print(f"[BOT] Check started for user {user_id} at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         print(f"{'='*50}")
         
-        # Yield control before starting scraper
-        await asyncio.sleep(0)
+        # Run scraper in subprocess to completely isolate from asyncio
+        process = await asyncio.create_subprocess_exec(
+            'python', 'run_scraper.py', user_id,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await process.communicate()
         
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(scraper_executor, lambda: run_scraper_for_user(user_id))
+        # Log stderr (debug output)
+        if stderr:
+            for line in stderr.decode().strip().split('\n'):
+                if line:
+                    print(line)
         
-        # Yield control after scraper finishes
-        await asyncio.sleep(0)
+        # Parse result
+        if stdout:
+            try:
+                result = json.loads(stdout.decode().strip())
+                new_count = result.get('new_products', 0)
+                products = result.get('products', [])
+                
+                # Send notifications for new products
+                for product_url in products:
+                    user_queue = get_user_queue(user_id)
+                    user_queue.put(product_url)
+                
+                print(f"[BOT] Scraper found {new_count} new products")
+            except json.JSONDecodeError:
+                print(f"[BOT] Could not parse scraper output: {stdout.decode()[:100]}")
         
         stop_event.set()
         await asyncio.sleep(0.5)
