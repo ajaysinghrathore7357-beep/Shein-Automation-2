@@ -1,94 +1,55 @@
-# SHEIN Verse Multi-User Stock Monitor Bot
+# SHEIN Verse Product Monitor Bot
 
 ## Overview
-A Telegram bot that monitors SHEIN Verse products for multiple users with isolated data. Each user has their own JSON database file. The bot checks stock levels using the SHEIN API and sends notifications when stock changes.
-
-## Multi-User Support
-- **User IDs**: 7194175926, 1950577113
-- Each user has a separate JSON database: `data/user_<ID>.json`
-- User configurations are isolated (pincode, optionCode, monitorUrl)
-- Stock history is tracked per user
+A Telegram bot that automatically monitors SHEIN Verse products for delivery availability. It scrapes new products using Playwright, checks delivery for configured pincodes, and sends instant Telegram notifications.
 
 ## Project Structure
-- `bot.py` - Main Telegram bot with multi-user support
-- `stock_monitor.py` - Multi-user stock monitoring module with SHEIN API integration
+- `bot.py` - Main entry point with Telegram bot, commands, and APScheduler
 - `scraper.py` - Playwright automation for SHEIN scraping (headless mode)
 - `database.py` - SQLite database for pincodes, settings, and tracking
 - `config.py` - Environment configuration (token, chat ID, intervals)
-- `data/` - User JSON databases (user_7194175926.json, user_1950577113.json)
+- `README.md` - User documentation
 
 ## How to Run
 1. Set environment variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
 2. Run `python bot.py`
-3. Each user configures via Telegram: `/setpin`, `/seturl`, `/setproduct`
+3. Configure via Telegram: `/seturl`, `/setpin`
 4. Bot runs auto-checks every 5 minutes
-
-## SHEIN URLs Monitored
-- **Men's**: `https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AMen&gridColumns=2&...`
-- **Women's**: `https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AWomen&gridColumns=2&...`
-
-## SHEIN API
-Uses POST `https://www.sheinindia.in/api/edd/checkProductServiceability` with:
-- All original headers preserved (user-agent, x-tenant-id, cookies, etc.)
-- Dynamic userId injection per user
-- Facebook Pixel tracking calls included
 
 ## Telegram Commands
 | Command | Description |
 |---------|-------------|
-| `/start` | Welcome message with user ID |
-| `/status` | View Men's/Women's stock counts + user configuration |
-| `/setpin <pincode>` | Set your delivery pincode |
-| `/seturl <url>` | Set SHEIN URL to monitor (or use `men`/`women`) |
-| `/setproduct <code>` | Set product optionCode to monitor |
+| `/start` | Welcome message |
+| `/status` | View configuration and stats |
+| `/seturl <url>` | Set SHEIN filtered URL |
+| `/setpin <codes>` | Add pincodes |
+| `/rmpin <codes>` | Remove pincodes |
+| `/listpin` | List all pincodes |
 | `/settoken` | Set SHEIN auth cookies for API access |
-| `/check` | Manual stock check now |
+| `/check` | Manual check now |
 | `/help` | Show help |
 
-## Stock Update Notifications
-When stock changes are detected:
-```
-[STOCK UPDATE]
-User ID: <userId>
-Old Stock: <number>
-New Stock: <number>
-Difference: +X or -X
-Timestamp: <time>
-```
-
-## User JSON Database Structure
-Each user's `data/user_<ID>.json` contains:
-```json
-{
-  "userId": "7194175926",
-  "pincode": "335704",
-  "monitorUrl": "https://www.sheinindia.in/...",
-  "optionCode": "443336453_pink",
-  "lastKnownStock": 0,
-  "lastCheckedTimestamp": "2026-01-28T17:38:09",
-  "stockHistory": []
-}
-```
-
 ## Key Features
-- Multi-user support with isolated databases
 - Automatic scheduled checks (configurable interval, default 5 min)
-- Per-user stock tracking and history
-- Facebook Pixel tracking preserved
-- SHEIN API integration with all original headers
-- SQLite + JSON hybrid storage
-- Security: Only authorized user IDs can use commands
+- Only processes new/unseen products
+- Persistent browser session (reuses cookies)
+- Silent when no matches (no spam)
+- SQLite database for state and configuration persistence
+- Headless browser for server environment
+- Database-backed pincode and URL management
+- Security: Only authorized chat ID can use commands
 
-## Facebook Pixel (Preserved)
-The following Facebook Pixel calls are executed during each stock check:
-- GET requests to `https://www.facebook.com/privacy_sandbox/pixel/register/trigger/`
-- All original headers, cookies, and parameters preserved exactly
+## Database Tables
+- `deliveries` - Tracks deliverable product/pincode combinations
+- `seen_products` - Tracks processed products to avoid duplicates
+- `pincodes` - User-configured pincodes for delivery checks
+- `settings` - Key-value storage for URL, last check time, etc.
 
 ## Environment Variables
 | Variable | Description |
 |----------|-------------|
 | TELEGRAM_BOT_TOKEN | Bot token from @BotFather |
-| TELEGRAM_CHAT_ID | Default chat ID |
+| TELEGRAM_CHAT_ID | Your chat ID (only this user can control bot) |
 | CHECK_INTERVAL_MINUTES | Check frequency (default: 5) |
 | MAX_PRODUCTS | Max products per check (default: 30) |
 
@@ -96,18 +57,19 @@ The following Facebook Pixel calls are executed during each stock check:
 - Uses system Chromium from Nix for compatibility
 - Runs in headless mode (no display required)
 - Browser data stored in ./browser_data/
-- SQLite database stored in ./shein_monitor.db
-- User JSON databases in ./data/
-- Auto-check runs independently for all users
+- Database stored in ./shein_monitor.db
+- Pincodes and URL read from database on each check
+- Auto-check runs independently without commands
 
 ## Recent Changes
-- 2026-01-28: Added multi-user support with separate JSON databases
-- 2026-01-28: Created stock_monitor.py for SHEIN API integration
-- 2026-01-28: Added /status command showing Men's/Women's stock counts
-- 2026-01-28: Added /seturl command for users to set monitor URL
-- 2026-01-28: Added /setproduct command for product optionCode
-- 2026-01-28: Preserved Facebook Pixel tracking calls
-- 2026-01-28: Dynamic userId injection in API requests
+- 2026-01-28: Added /settoken command for SHEIN API authentication
+- 2026-01-28: Implemented API-based delivery checking (faster and more reliable)
+- 2026-01-28: Added database-backed pincode management (/setpin, /rmpin, /listpin)
+- 2026-01-28: Added database-backed URL management (/seturl)
+- 2026-01-28: Added /status command with last/next check times
+- 2026-01-28: Added security check (only authorized chat ID)
+- 2026-01-28: Scraper now reads pincodes/URL from database dynamically
+- 2026-01-28: Auto-check runs on schedule without requiring commands
 
 ## API Authentication
 SHEIN India's API requires authentication cookies for delivery checking. To enable this:

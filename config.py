@@ -28,12 +28,3 @@ BROWSER_PROFILE_DIR = "./browser_data"
 
 # Database file path
 DATABASE_PATH = "./shein_monitor.db"
-
-# Default SHEIN Verse URL (Men's products with filters)
-DEFAULT_SHEIN_URL = "ser_data"
-
-# Database file path
-DATABASE_PATH = "./shein_monitor.db"
-
-# Default SHEIN Verse URL (Men's products with filters)
-DEFAULT_SHEIN_URL = "https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AMen&gridColumns=2&segmentIds=22%2C15%2C7%2C18&customerType=New&includeUnratedProducts=false&customertype=New&so"
