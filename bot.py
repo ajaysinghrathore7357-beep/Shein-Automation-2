@@ -3,48 +3,97 @@ SHEIN Verse Product Monitor - Telegram Bot
 
 Interactive bot with commands to configure and control monitoring.
 Auto-check runs on a schedule without requiring commands.
-Configuration is stored in SQLite for persistence across restarts.
+Supports MULTIPLE USERS with isolated JSON storage per user.
 """
 import asyncio
 import queue
 import threading
+import requests
+import re
 from datetime import datetime, timedelta
 from telegram import Update, Bot
 from telegram.ext import Application, CommandHandler, ContextTypes
 from telegram.error import TelegramError
 import config
-import database
-import scraper
+import user_database
 
-
-# Global state
 check_in_progress = False
 next_check_time = None
-new_product_queue = queue.Queue()  # Thread-safe queue for instant notifications
+new_product_queue = queue.Queue()
+
+MEN_URL = "https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AMen&gridColumns=2&segmentIds=22%2C15%2C7%2C18&customerType=New&includeUnratedProducts=false&customertype=New"
+WOMEN_URL = "https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AWomen&gridColumns=2&segmentIds=22%2C15%2C7%2C18&customerType=New&includeUnratedProducts=false&customertype=New"
 
 
 def is_authorized(update: Update) -> bool:
     """Check if the user is authorized to use this bot."""
     chat_id = str(update.effective_chat.id)
-    authorized_id = str(config.TELEGRAM_CHAT_ID)
-    return chat_id == authorized_id
+    return user_database.is_authorized_user(chat_id)
 
 
-# ============================================================
-# COMMAND HANDLERS
-# ============================================================
+def get_user_id(update: Update) -> str:
+    """Get the user ID from the update."""
+    return str(update.effective_chat.id)
+
+
+def fetch_stock_count_from_url(url: str) -> int:
+    """
+    Fetch the total available stock count from a SHEIN category URL.
+    Parses the page to find product count.
+    """
+    try:
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.5',
+        }
+        
+        response = requests.get(url, headers=headers, timeout=30)
+        
+        if response.status_code == 200:
+            content = response.text
+            count_patterns = [
+                r'"total"\s*:\s*(\d+)',
+                r'"totalCount"\s*:\s*(\d+)',
+                r'"productCount"\s*:\s*(\d+)',
+                r'(\d+)\s*(?:items?|products?|results?)',
+            ]
+            
+            for pattern in count_patterns:
+                match = re.search(pattern, content, re.IGNORECASE)
+                if match:
+                    return int(match.group(1))
+            
+            product_links = re.findall(r'href="[^"]*\/p\/\d+', content)
+            if product_links:
+                return len(set(product_links))
+            
+            return 0
+        else:
+            print(f"[STATUS] HTTP {response.status_code} for URL")
+            return 0
+            
+    except Exception as e:
+        print(f"[STATUS] Error fetching stock count: {e}")
+        return 0
+
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle /start command - Welcome message and setup instructions."""
     if not is_authorized(update):
+        await update.message.reply_text("Sorry, you are not authorized to use this bot.")
         return
+    
+    user_id = get_user_id(update)
     
     welcome_message = (
         "SHEIN Verse Product Monitor\n\n"
+        f"Welcome User: {user_id}\n\n"
         "I automatically check SHEIN Verse products and notify you when they're available for delivery to your pincode.\n\n"
         "COMMANDS:\n"
-        "/status - View current configuration\n"
-        "/seturl <url> - Set SHEIN filtered URL\n"
+        "/status - View stock counts for MEN/WOMEN categories\n"
+        "/mystatus - View your personal configuration\n"
+        "/seturl <url> - Set your SHEIN filtered URL\n"
         "/setpin <codes> - Add pincodes\n"
         "/rmpin <codes> - Remove pincodes\n"
         "/listpin - List all pincodes\n"
@@ -74,7 +123,8 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/listpin - List all configured pincodes\n\n"
         "/settoken - Set SHEIN auth cookies (for API delivery checking)\n\n"
         "MONITORING:\n"
-        "/status - View current configuration\n"
+        "/status - View MEN/WOMEN stock counts\n"
+        "/mystatus - View your personal configuration\n"
         "/check - Run a manual check now\n\n"
         "HOW TO GET YOUR SHEIN URL:\n"
         "1. Go to sheinindia.in\n"
@@ -90,29 +140,48 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /status command - Show current configuration."""
+    """Handle /status command - Show MEN/WOMEN stock counts."""
     if not is_authorized(update):
         return
     
-    # Get data from database
-    filtered_url = database.get_filtered_url()
-    pincodes = database.get_pincodes()
-    last_check = database.get_last_check_time()
-    stats = database.get_stats()
+    await update.message.reply_text("Fetching stock counts... Please wait.")
     
-    # Format URL display
+    loop = asyncio.get_event_loop()
+    men_count = await loop.run_in_executor(None, fetch_stock_count_from_url, MEN_URL)
+    women_count = await loop.run_in_executor(None, fetch_stock_count_from_url, WOMEN_URL)
+    
+    status_text = (
+        "SHEIN Verse Stock Status\n\n"
+        f"MEN: {men_count} products available\n"
+        f"WOMEN: {women_count} products available\n\n"
+        f"TOTAL: {men_count + women_count} products\n\n"
+        f"Checked at: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    )
+    
+    await update.message.reply_text(status_text)
+
+
+async def mystatus_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle /mystatus command - Show user's personal configuration."""
+    if not is_authorized(update):
+        return
+    
+    user_id = get_user_id(update)
+    
+    filtered_url = user_database.get_user_url(user_id)
+    pincodes = user_database.get_user_pincodes(user_id)
+    stats = user_database.get_user_stats(user_id)
+    data = user_database.load_user_data(user_id)
+    last_check = data.get("lastCheckedTimestamp")
+    
     if filtered_url:
         url_display = filtered_url[:60] + "..." if len(filtered_url) > 60 else filtered_url
     else:
         url_display = "Not configured"
     
-    # Format pincodes
     pincodes_str = ', '.join(pincodes) if pincodes else "None configured"
-    
-    # Format last check time
     last_check_str = last_check if last_check else "Never"
     
-    # Format next check time
     global next_check_time
     if next_check_time:
         next_check_str = next_check_time.strftime('%Y-%m-%d %H:%M:%S')
@@ -120,7 +189,7 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         next_check_str = f"Every {config.CHECK_INTERVAL_MINUTES} minutes"
     
     status_text = (
-        "Current Configuration\n\n"
+        f"Your Configuration (User: {user_id})\n\n"
         f"Check Interval: {config.CHECK_INTERVAL_MINUTES} minutes\n"
         f"Pincodes ({len(pincodes)}): {pincodes_str}\n"
         f"URL: {url_display}\n\n"
@@ -136,9 +205,11 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def seturl_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /seturl command - Set SHEIN filtered URL."""
+    """Handle /seturl command - Set SHEIN filtered URL for this user."""
     if not is_authorized(update):
         return
+    
+    user_id = get_user_id(update)
     
     if not context.args:
         await update.message.reply_text(
@@ -151,7 +222,6 @@ async def seturl_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     url = ' '.join(context.args)
     
-    # Validate URL
     if not url.startswith('https://'):
         await update.message.reply_text("URL must start with https://")
         return
@@ -160,8 +230,7 @@ async def seturl_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("This doesn't look like a SHEIN URL.")
         return
     
-    # Save to database
-    if database.set_filtered_url(url):
+    if user_database.set_user_url(user_id, url):
         url_display = url[:80] + "..." if len(url) > 80 else url
         await update.message.reply_text(
             f"URL Updated!\n\n"
@@ -173,9 +242,11 @@ async def seturl_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def setpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /setpin command - Add pincodes."""
+    """Handle /setpin command - Add pincodes for this user."""
     if not is_authorized(update):
         return
+    
+    user_id = get_user_id(update)
     
     if not context.args:
         await update.message.reply_text(
@@ -187,12 +258,10 @@ async def setpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
     
-    # Parse and validate pincodes
     valid_pincodes = []
     invalid_pincodes = []
     
     for arg in context.args:
-        # Handle comma-separated as well
         for p in arg.replace(',', ' ').split():
             p = p.strip()
             if p.isdigit() and 5 <= len(p) <= 6:
@@ -207,11 +276,10 @@ async def setpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not valid_pincodes:
             return
     
-    # Add to database
-    added = database.add_pincodes(valid_pincodes)
+    added = user_database.add_user_pincodes(user_id, valid_pincodes)
     
     if added:
-        current_pincodes = database.get_pincodes()
+        current_pincodes = user_database.get_user_pincodes(user_id)
         await update.message.reply_text(
             f"Added: {', '.join(added)}\n\n"
             f"Current pincodes ({len(current_pincodes)}): {', '.join(current_pincodes)}"
@@ -223,9 +291,11 @@ async def setpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def rmpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /rmpin command - Remove pincodes."""
+    """Handle /rmpin command - Remove pincodes for this user."""
     if not is_authorized(update):
         return
+    
+    user_id = get_user_id(update)
     
     if not context.args:
         await update.message.reply_text(
@@ -235,7 +305,6 @@ async def rmpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
     
-    # Parse pincodes
     pincodes_to_remove = []
     for arg in context.args:
         for p in arg.replace(',', ' ').split():
@@ -243,11 +312,10 @@ async def rmpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if p:
                 pincodes_to_remove.append(p)
     
-    # Remove from database
-    removed = database.remove_pincodes(pincodes_to_remove)
+    removed = user_database.remove_user_pincodes(user_id, pincodes_to_remove)
     
     if removed:
-        current_pincodes = database.get_pincodes()
+        current_pincodes = user_database.get_user_pincodes(user_id)
         if current_pincodes:
             await update.message.reply_text(
                 f"Removed: {', '.join(removed)}\n\n"
@@ -263,11 +331,12 @@ async def rmpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def listpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /listpin command - List all pincodes."""
+    """Handle /listpin command - List all pincodes for this user."""
     if not is_authorized(update):
         return
     
-    pincodes = database.get_pincodes()
+    user_id = get_user_id(update)
+    pincodes = user_database.get_user_pincodes(user_id)
     
     if pincodes:
         await update.message.reply_text(
@@ -279,13 +348,14 @@ async def listpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def settoken_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /settoken command - Set SHEIN auth cookies for API access."""
+    """Handle /settoken command - Set SHEIN auth cookies for this user."""
     if not is_authorized(update):
         return
     
+    user_id = get_user_id(update)
+    
     if not context.args:
-        # Check current status
-        current_token = database.get_auth_cookies()
+        current_token = user_database.get_user_auth_cookies(user_id)
         status = "Set" if current_token else "Not set"
         
         await update.message.reply_text(
@@ -302,10 +372,8 @@ async def settoken_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
     
-    # Join all args (cookies can have spaces)
     cookies = ' '.join(context.args)
     
-    # Basic validation - should contain some expected cookie names
     if 'deviceId' not in cookies and 'V=' not in cookies:
         await update.message.reply_text(
             "This doesn't look like valid SHEIN cookies.\n"
@@ -313,7 +381,7 @@ async def settoken_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
     
-    if database.set_auth_cookies(cookies):
+    if user_database.set_user_auth_cookies(user_id, cookies):
         await update.message.reply_text(
             "Auth cookies saved!\n\n"
             "API-based delivery checking is now enabled.\n"
@@ -324,19 +392,19 @@ async def settoken_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def check_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /check command - Run a manual check."""
+    """Handle /check command - Run a manual check for this user."""
     if not is_authorized(update):
         return
     
     global check_in_progress
+    user_id = get_user_id(update)
     
     if check_in_progress:
         await update.message.reply_text("A check is already in progress. Please wait...")
         return
     
-    # Validate configuration
-    filtered_url = database.get_filtered_url()
-    pincodes = database.get_pincodes()
+    filtered_url = user_database.get_user_url(user_id)
+    pincodes = user_database.get_user_pincodes(user_id)
     
     if not filtered_url:
         await update.message.reply_text(
@@ -355,30 +423,24 @@ async def check_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "This may take a few minutes..."
     )
     
-    await run_check(update.effective_chat.id, context)
+    await run_check_for_user(user_id, update.effective_chat.id, context)
 
-
-# ============================================================
-# AUTO-CHECK AND SCHEDULING
-# ============================================================
 
 async def auto_check_job(context: ContextTypes.DEFAULT_TYPE):
-    """Job callback for automatic scheduled checks."""
+    """Job callback for automatic scheduled checks - processes ALL users."""
     global next_check_time
     
-    # Calculate next check time
     next_check_time = datetime.now() + timedelta(minutes=config.CHECK_INTERVAL_MINUTES)
     
-    # Run the check
-    chat_id = int(config.TELEGRAM_CHAT_ID)
-    await run_check(chat_id, context, silent_if_empty=True)
+    for user_id in user_database.get_all_authorized_users():
+        try:
+            await run_check_for_user(user_id, int(user_id), context, silent_if_empty=True)
+        except Exception as e:
+            print(f"[BOT] Error checking user {user_id}: {e}")
 
 
 def new_product_callback(product_url: str):
-    """
-    Callback called by scraper when a new product is found.
-    Adds to queue for instant notification.
-    """
+    """Callback called by scraper when a new product is found."""
     global new_product_queue
     new_product_queue.put(product_url)
 
@@ -389,10 +451,8 @@ async def process_notification_queue(bot, chat_id: int, stop_event: threading.Ev
     
     while not stop_event.is_set():
         try:
-            # Non-blocking check with timeout
             product_url = new_product_queue.get(timeout=0.5)
             
-            # Send instant notification
             message = (
                 "NEW PRODUCT FOUND!\n\n"
                 f"LINK: {product_url}\n\n"
@@ -407,16 +467,12 @@ async def process_notification_queue(bot, chat_id: int, stop_event: threading.Ev
             print(f"[BOT] Error sending instant notification: {e}")
 
 
-async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_empty: bool = False):
+async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_empty: bool = False):
     """
-    Run a product check and send results.
-    
-    Args:
-        chat_id: Telegram chat ID to send notifications to
-        context: Telegram context
-        silent_if_empty: If True, don't send message if no new products found
+    Run a product check for a specific user with their isolated data.
     """
     global check_in_progress, new_product_queue
+    import scraper
     
     if check_in_progress:
         return
@@ -424,41 +480,34 @@ async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_
     check_in_progress = True
     bot = context.bot if context else Bot(token=config.TELEGRAM_BOT_TOKEN)
     
-    # Clear queue before starting
     while not new_product_queue.empty():
         try:
             new_product_queue.get_nowait()
         except queue.Empty:
             break
     
-    # Set up callback for instant notifications (will be applied inside executor)
     scraper.set_new_product_callback(new_product_callback)
     
-    # Start notification processor task
     stop_event = threading.Event()
     notification_task = asyncio.create_task(process_notification_queue(bot, chat_id, stop_event))
     
     try:
         print(f"\n{'='*50}")
-        print(f"[BOT] Check started at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        print(f"[BOT] Check started for user {user_id} at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         print(f"{'='*50}")
         
-        # Run the scraper in a separate thread to avoid blocking
         loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, scraper.run_check_new)
+        await loop.run_in_executor(None, lambda: run_scraper_for_user(user_id))
         
-        # Stop the notification processor
         stop_event.set()
-        await asyncio.sleep(0.5)  # Give it time to process remaining items
+        await asyncio.sleep(0.5)
         notification_task.cancel()
         
-        # Get new deliverable products (with confirmed pincode delivery)
-        deliverables = database.get_new_deliverables()
+        deliverables = user_database.get_user_new_deliverables(user_id)
         
         if deliverables:
-            print(f"[BOT] Found {len(deliverables)} deliverable products")
+            print(f"[BOT] Found {len(deliverables)} deliverable products for user {user_id}")
             
-            # Send delivery confirmation notifications
             for product_url, pincode in deliverables:
                 message = (
                     "DELIVERY AVAILABLE!\n\n"
@@ -468,9 +517,9 @@ async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_
                 await bot.send_message(chat_id=chat_id, text=message)
                 await asyncio.sleep(0.5)
         else:
-            print("[BOT] No deliverable products found")
+            print(f"[BOT] No deliverable products found for user {user_id}")
             if not silent_if_empty:
-                stats = database.get_stats()
+                stats = user_database.get_user_stats(user_id)
                 await bot.send_message(
                     chat_id=chat_id, 
                     text=(
@@ -481,15 +530,14 @@ async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_
                     )
                 )
         
-        # Periodic cleanup
-        database.cleanup_old_entries(days=7)
+        user_database.cleanup_user_old_entries(user_id)
+        user_database.update_user_last_check(user_id)
         
-        # Print stats
-        stats = database.get_stats()
-        print(f"[BOT] Stats: {stats}")
+        stats = user_database.get_user_stats(user_id)
+        print(f"[BOT] User {user_id} Stats: {stats}")
         
     except Exception as e:
-        print(f"[BOT] Error during check: {e}")
+        print(f"[BOT] Error during check for user {user_id}: {e}")
         if not silent_if_empty:
             try:
                 await bot.send_message(chat_id=chat_id, text=f"Error during check: {str(e)[:100]}")
@@ -504,53 +552,111 @@ async def run_check(chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_
         check_in_progress = False
 
 
+def run_scraper_for_user(user_id: str):
+    """Run the scraper for a specific user with their isolated configuration."""
+    import scraper
+    
+    filtered_url = user_database.get_user_url(user_id)
+    pincodes = user_database.get_user_pincodes(user_id)
+    
+    if not filtered_url:
+        print(f"[SCRAPER] No URL configured for user {user_id} - skipping")
+        return 0
+    
+    if not pincodes:
+        print(f"[SCRAPER] No pincodes configured for user {user_id} - skipping delivery checks")
+    
+    print(f"\n[SCRAPER] Starting check for user {user_id}")
+    print(f"[SCRAPER] URL: {filtered_url[:60]}...")
+    print(f"[SCRAPER] Pincodes: {', '.join(pincodes) if pincodes else 'None'}")
+    
+    try:
+        scraper_instance = scraper.get_scraper()
+        
+        product_urls = scraper_instance.collect_product_links(filtered_url)
+        
+        if not product_urls:
+            print(f"[SCRAPER] No products found for user {user_id}")
+            return 0
+        
+        new_products = []
+        for product_url in product_urls:
+            if not user_database.is_product_seen(user_id, product_url):
+                new_products.append(product_url)
+        
+        print(f"[SCRAPER] {len(new_products)} new products to process for user {user_id}")
+        
+        if not new_products:
+            return 0
+        
+        total_deliverable = 0
+        for product_url in new_products:
+            product_id = scraper_instance.extract_product_id(product_url)
+            if not product_id:
+                user_database.mark_product_seen(user_id, product_url)
+                continue
+            
+            for pincode in pincodes:
+                is_deliverable = scraper_instance.check_delivery_via_api(product_id, pincode)
+                
+                if is_deliverable:
+                    is_new = user_database.save_delivery_result(user_id, product_url, pincode)
+                    if is_new:
+                        total_deliverable += 1
+                        print(f"[SCRAPER] DELIVERY AVAILABLE for user {user_id}: {product_url} -> {pincode}")
+            
+            user_database.mark_product_seen(user_id, product_url)
+        
+        return total_deliverable
+        
+    except Exception as e:
+        print(f"[SCRAPER] Error for user {user_id}: {e}")
+        return 0
+
+
 async def post_init(application: Application):
     """Called after the application is initialized."""
     global next_check_time
     
-    # Schedule automatic checks using job_queue
     job_queue = application.job_queue
     
-    # Run first check after 30 seconds, then every CHECK_INTERVAL_MINUTES
     next_check_time = datetime.now() + timedelta(seconds=30)
     
     job_queue.run_repeating(
         auto_check_job,
         interval=config.CHECK_INTERVAL_MINUTES * 60,
-        first=30,  # First check after 30 seconds
+        first=30,
         name='auto_check'
     )
     
     print(f"[BOT] Auto-check scheduled every {config.CHECK_INTERVAL_MINUTES} minutes")
     print(f"[BOT] First check in 30 seconds")
+    print(f"[BOT] Authorized users: {', '.join(user_database.get_all_authorized_users())}")
 
 
 def main():
     """Main entry point."""
     print("\n" + "="*60)
-    print("   SHEIN VERSE PRODUCT MONITOR")
+    print("   SHEIN VERSE PRODUCT MONITOR (MULTI-USER)")
     print("="*60)
     print(f"  Check Interval: {config.CHECK_INTERVAL_MINUTES} minutes")
-    print(f"  Authorized Chat ID: {config.TELEGRAM_CHAT_ID}")
+    print(f"  Authorized Users: {', '.join(user_database.get_all_authorized_users())}")
     print("="*60 + "\n")
     
-    # Initialize database
-    database.init_db()
+    for user_id in user_database.get_all_authorized_users():
+        data = user_database.load_user_data(user_id)
+        url_configured = "Yes" if data.get("monitorUrl") else "No"
+        pincodes_count = len(data.get("pincodes", []))
+        print(f"[DB] User {user_id}: URL={url_configured}, Pincodes={pincodes_count}")
     
-    # Show current configuration
-    pincodes = database.get_pincodes()
-    filtered_url = database.get_filtered_url()
-    print(f"[DB] Pincodes configured: {len(pincodes)}")
-    print(f"[DB] URL configured: {'Yes' if filtered_url else 'No'}")
-    
-    # Build application
     app = Application.builder().token(config.TELEGRAM_BOT_TOKEN).post_init(post_init).build()
     
-    # Add command handlers
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("status", status_command))
+    app.add_handler(CommandHandler("mystatus", mystatus_command))
     app.add_handler(CommandHandler("seturl", seturl_command))
+    app.add_handler(CommandHandler("Seturl", seturl_command))
     app.add_handler(CommandHandler("setpin", setpin_command))
     app.add_handler(CommandHandler("rmpin", rmpin_command))
     app.add_handler(CommandHandler("listpin", listpin_command))
@@ -558,10 +664,8 @@ def main():
     app.add_handler(CommandHandler("check", check_command))
     
     print("[BOT] Bot started! Waiting for commands...")
-    print("[BOT] Send /start to your bot on Telegram")
     print("[BOT] Auto-check will run automatically on schedule")
     
-    # Run the bot
     app.run_polling(drop_pending_updates=True)
 
 
