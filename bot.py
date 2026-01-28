@@ -17,9 +17,24 @@ from telegram.error import TelegramError
 import config
 import user_database
 
-check_in_progress = False
+user_check_in_progress = {}
+user_notification_queues = {}
 next_check_time = None
-new_product_queue = queue.Queue()
+global_check_lock = threading.Lock()
+
+def get_user_queue(user_id: str):
+    """Get or create a notification queue for a user."""
+    if user_id not in user_notification_queues:
+        user_notification_queues[user_id] = queue.Queue()
+    return user_notification_queues[user_id]
+
+def is_user_check_in_progress(user_id: str) -> bool:
+    """Check if a check is in progress for a specific user."""
+    return user_check_in_progress.get(user_id, False)
+
+def set_user_check_in_progress(user_id: str, in_progress: bool):
+    """Set the check in progress status for a specific user."""
+    user_check_in_progress[user_id] = in_progress
 
 MEN_URL = "https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AMen&gridColumns=2&segmentIds=22%2C15%2C7%2C18&customerType=New&includeUnratedProducts=false&customertype=New"
 WOMEN_URL = "https://www.sheinindia.in/c/sverse-5939-37961?query=%3Arelevance%3Agenderfilter%3AWomen&gridColumns=2&segmentIds=22%2C15%2C7%2C18&customerType=New&includeUnratedProducts=false&customertype=New"
@@ -396,11 +411,10 @@ async def check_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
         return
     
-    global check_in_progress
     user_id = get_user_id(update)
     
-    if check_in_progress:
-        await update.message.reply_text("A check is already in progress. Please wait...")
+    if is_user_check_in_progress(user_id):
+        await update.message.reply_text("A check is already in progress for you. Please wait...")
         return
     
     filtered_url = user_database.get_user_url(user_id)
@@ -439,19 +453,21 @@ async def auto_check_job(context: ContextTypes.DEFAULT_TYPE):
             print(f"[BOT] Error checking user {user_id}: {e}")
 
 
-def new_product_callback(product_url: str):
-    """Callback called by scraper when a new product is found."""
-    global new_product_queue
-    new_product_queue.put(product_url)
+def create_user_callback(user_id: str):
+    """Create a user-specific callback for new product notifications."""
+    def callback(product_url: str):
+        user_queue = get_user_queue(user_id)
+        user_queue.put(product_url)
+    return callback
 
 
-async def process_notification_queue(bot, chat_id: int, stop_event: threading.Event):
-    """Process the notification queue and send instant messages."""
-    global new_product_queue
+async def process_notification_queue(bot, chat_id: int, user_id: str, stop_event: threading.Event):
+    """Process the notification queue and send instant messages for a specific user."""
+    user_queue = get_user_queue(user_id)
     
     while not stop_event.is_set():
         try:
-            product_url = new_product_queue.get(timeout=0.5)
+            product_url = user_queue.get(timeout=0.5)
             
             message = (
                 "NEW PRODUCT FOUND!\n\n"
@@ -470,26 +486,36 @@ async def process_notification_queue(bot, chat_id: int, stop_event: threading.Ev
 async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_empty: bool = False):
     """
     Run a product check for a specific user with their isolated data.
+    Each user gets their own callback closure for complete isolation.
+    Uses global lock to prevent any concurrent checks.
     """
-    global check_in_progress, new_product_queue
+    global global_check_lock
     import scraper
     
-    if check_in_progress:
+    if is_user_check_in_progress(user_id):
         return
     
-    check_in_progress = True
+    if not global_check_lock.acquire(blocking=False):
+        if not silent_if_empty:
+            bot = context.bot if context else Bot(token=config.TELEGRAM_BOT_TOKEN)
+            await bot.send_message(chat_id=chat_id, text="Another check is in progress. Please wait...")
+        return
+    
+    set_user_check_in_progress(user_id, True)
     bot = context.bot if context else Bot(token=config.TELEGRAM_BOT_TOKEN)
     
-    while not new_product_queue.empty():
+    user_queue = get_user_queue(user_id)
+    while not user_queue.empty():
         try:
-            new_product_queue.get_nowait()
+            user_queue.get_nowait()
         except queue.Empty:
             break
     
-    scraper.set_new_product_callback(new_product_callback)
+    user_callback = create_user_callback(user_id)
+    scraper.set_new_product_callback(user_callback)
     
     stop_event = threading.Event()
-    notification_task = asyncio.create_task(process_notification_queue(bot, chat_id, stop_event))
+    notification_task = asyncio.create_task(process_notification_queue(bot, chat_id, user_id, stop_event))
     
     try:
         print(f"\n{'='*50}")
@@ -549,7 +575,12 @@ async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.D
             notification_task.cancel()
         except Exception:
             pass
-        check_in_progress = False
+        set_user_check_in_progress(user_id, False)
+        scraper.set_new_product_callback(None)
+        try:
+            global_check_lock.release()
+        except Exception:
+            pass
 
 
 def run_scraper_for_user(user_id: str):
