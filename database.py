@@ -217,6 +217,26 @@ def set_filtered_url(url: str) -> bool:
     return set_setting('FILTERED_URL', url)
 
 
+def get_auth_token() -> Optional[str]:
+    """Get the SHEIN auth token (A cookie value) from database."""
+    return get_setting('AUTH_TOKEN')
+
+
+def set_auth_token(token: str) -> bool:
+    """Set the SHEIN auth token in database."""
+    return set_setting('AUTH_TOKEN', token)
+
+
+def get_auth_cookies() -> Optional[str]:
+    """Get the full SHEIN auth cookies string from database."""
+    return get_setting('AUTH_COOKIES')
+
+
+def set_auth_cookies(cookies: str) -> bool:
+    """Set the full SHEIN auth cookies in database."""
+    return set_setting('AUTH_COOKIES', cookies)
+
+
 def get_last_check_time() -> Optional[str]:
     """Get the last successful scrape time."""
     return get_setting('LAST_CHECK_TIME')

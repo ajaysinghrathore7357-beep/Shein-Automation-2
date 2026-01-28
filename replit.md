@@ -25,6 +25,7 @@ A Telegram bot that automatically monitors SHEIN Verse products for delivery ava
 | `/setpin <codes>` | Add pincodes |
 | `/rmpin <codes>` | Remove pincodes |
 | `/listpin` | List all pincodes |
+| `/settoken` | Set SHEIN auth cookies for API access |
 | `/check` | Manual check now |
 | `/help` | Show help |
 
@@ -61,9 +62,19 @@ A Telegram bot that automatically monitors SHEIN Verse products for delivery ava
 - Auto-check runs independently without commands
 
 ## Recent Changes
+- 2026-01-28: Added /settoken command for SHEIN API authentication
+- 2026-01-28: Implemented API-based delivery checking (faster and more reliable)
 - 2026-01-28: Added database-backed pincode management (/setpin, /rmpin, /listpin)
 - 2026-01-28: Added database-backed URL management (/seturl)
 - 2026-01-28: Added /status command with last/next check times
 - 2026-01-28: Added security check (only authorized chat ID)
 - 2026-01-28: Scraper now reads pincodes/URL from database dynamically
 - 2026-01-28: Auto-check runs on schedule without requiring commands
+
+## API Authentication
+SHEIN India's API requires authentication cookies for delivery checking. To enable this:
+1. Log into sheinindia.in in your browser
+2. Open Developer Tools (F12) > Network tab
+3. Click any request and copy the Cookie header value
+4. Send it to the bot using /settoken command
+Note: Cookies may expire and need to be refreshed periodically.

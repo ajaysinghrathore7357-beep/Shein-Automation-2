@@ -48,6 +48,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/setpin <codes> - Add pincodes\n"
         "/rmpin <codes> - Remove pincodes\n"
         "/listpin - List all pincodes\n"
+        "/settoken - Set SHEIN auth token (for API access)\n"
         "/check - Run a check now\n"
         "/help - Show help\n\n"
         f"Auto-check runs every {config.CHECK_INTERVAL_MINUTES} minutes."
@@ -71,6 +72,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/rmpin <codes> - Remove pincodes\n"
         "  Example: /rmpin 110001\n\n"
         "/listpin - List all configured pincodes\n\n"
+        "/settoken - Set SHEIN auth cookies (for API delivery checking)\n\n"
         "MONITORING:\n"
         "/status - View current configuration\n"
         "/check - Run a manual check now\n\n"
@@ -79,7 +81,10 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "2. Browse to SHEIN Verse\n"
         "3. Apply your filters (size, gender, etc.)\n"
         "4. Copy the full URL from browser\n"
-        "5. Use /seturl to save it"
+        "5. Use /seturl to save it\n\n"
+        "FOR DELIVERY CHECKING:\n"
+        "Use /settoken to provide your SHEIN session cookies.\n"
+        "This enables accurate API-based delivery checking."
     )
     await update.message.reply_text(help_text)
 
@@ -271,6 +276,51 @@ async def listpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     else:
         await update.message.reply_text("No pincodes configured.")
+
+
+async def settoken_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle /settoken command - Set SHEIN auth cookies for API access."""
+    if not is_authorized(update):
+        return
+    
+    if not context.args:
+        # Check current status
+        current_token = database.get_auth_cookies()
+        status = "Set" if current_token else "Not set"
+        
+        await update.message.reply_text(
+            f"SHEIN Auth Cookies: {status}\n\n"
+            "To set your auth cookies:\n\n"
+            "1. Open SHEIN India in your browser (logged in)\n"
+            "2. Open Developer Tools (F12)\n"
+            "3. Go to Network tab\n"
+            "4. Click on any request to sheinindia.in\n"
+            "5. Find 'Cookie' in Request Headers\n"
+            "6. Copy the ENTIRE cookie value\n"
+            "7. Send: /settoken <cookie_value>\n\n"
+            "This enables API-based delivery checking."
+        )
+        return
+    
+    # Join all args (cookies can have spaces)
+    cookies = ' '.join(context.args)
+    
+    # Basic validation - should contain some expected cookie names
+    if 'deviceId' not in cookies and 'V=' not in cookies:
+        await update.message.reply_text(
+            "This doesn't look like valid SHEIN cookies.\n"
+            "Please copy the entire Cookie header value from your browser."
+        )
+        return
+    
+    if database.set_auth_cookies(cookies):
+        await update.message.reply_text(
+            "Auth cookies saved!\n\n"
+            "API-based delivery checking is now enabled.\n"
+            "Use /check to test it."
+        )
+    else:
+        await update.message.reply_text("Failed to save cookies. Please try again.")
 
 
 async def check_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -504,6 +554,7 @@ def main():
     app.add_handler(CommandHandler("setpin", setpin_command))
     app.add_handler(CommandHandler("rmpin", rmpin_command))
     app.add_handler(CommandHandler("listpin", listpin_command))
+    app.add_handler(CommandHandler("settoken", settoken_command))
     app.add_handler(CommandHandler("check", check_command))
     
     print("[BOT] Bot started! Waiting for commands...")
