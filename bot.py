@@ -170,34 +170,48 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /status command - Show last known stock from user's configured URLs."""
+    """Handle /status command - Show MEN/WOMEN stock counts using Playwright."""
     if not is_authorized(update):
         return
     
-    user_id = get_user_id(update)
-    data = user_database.load_user_data(user_id)
+    global global_check_lock
     
-    last_stock = data.get("lastKnownStock", {})
-    last_check = data.get("lastCheckedTimestamp", "Never")
-    urls = user_database.get_user_urls(user_id)
-    
-    if not urls:
+    # Check if a check is in progress
+    if global_check_lock.locked():
         await update.message.reply_text(
-            "No URLs configured. Use /seturl to add a SHEIN filtered URL first."
+            "A check is currently in progress. Please wait and try again in a minute."
         )
         return
     
-    # Show last known product counts from each URL check
-    seen_products = len(data.get("seenProducts", []))
-    deliveries = len(data.get("deliveries", []))
+    # Try to acquire lock
+    if not global_check_lock.acquire(blocking=False):
+        await update.message.reply_text(
+            "A check is currently in progress. Please wait and try again in a minute."
+        )
+        return
+    
+    try:
+        await update.message.reply_text("Fetching stock counts (this may take ~60 seconds)...")
+        
+        loop = asyncio.get_event_loop()
+        men_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Men")
+        women_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, "Women")
+    finally:
+        global_check_lock.release()
+    
+    if men_count == 0 and women_count == 0:
+        await update.message.reply_text(
+            "Could not fetch stock counts. The browser may be blocked.\n"
+            "Try again later or use /check to run a product check instead."
+        )
+        return
     
     status_text = (
-        "SHEIN Verse Status\n\n"
-        f"URLs monitored: {len(urls)}\n"
-        f"Products tracked: {seen_products}\n"
-        f"Deliveries found: {deliveries}\n\n"
-        f"Last check: {last_check}\n\n"
-        "Use /check to run a manual check now."
+        "SHEIN Verse Stock Status\n\n"
+        f"MEN: {men_count} products available\n"
+        f"WOMEN: {women_count} products available\n\n"
+        f"TOTAL: {men_count + women_count} products\n\n"
+        f"Checked at: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
     )
     
     await update.message.reply_text(status_text)
