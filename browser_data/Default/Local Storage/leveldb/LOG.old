@@ -1,0 +1,5 @@
+2026/01/28-17:53:32.190 15bd Creating DB /home/runner/workspace/browser_data/Default/Local Storage/leveldb since it was missing.
+2026/01/28-17:53:32.219 15bd Reusing MANIFEST /home/runner/workspace/browser_data/Default/Local Storage/leveldb/MANIFEST-000001
+2026/01/28-17:54:32.225 15bf Level-0 table #5: started
+2026/01/28-17:54:32.228 15bf Level-0 table #5: 15818 bytes OK
+2026/01/28-17:54:32.233 15bf Delete type=0 #3

@@ -51,45 +51,41 @@ def get_user_id(update: Update) -> str:
     return str(update.effective_chat.id)
 
 
-def fetch_stock_count_from_url(url: str) -> int:
+def fetch_stock_count_with_playwright(url: str) -> int:
     """
-    Fetch the total available stock count from a SHEIN category URL.
-    Parses the page to find product count.
+    Fetch the total available stock count from a SHEIN category URL using Playwright.
+    Uses the same browser as the main scraper for consistency.
     """
+    import scraper
+    
     try:
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.5',
-        }
+        scraper_instance = scraper.get_scraper()
         
-        response = requests.get(url, headers=headers, timeout=30)
+        print(f"[STATUS] Fetching stock count from: {url[:60]}...")
+        scraper_instance.page.goto(url, wait_until='domcontentloaded', timeout=60000)
+        scraper_instance._random_delay(2, 3)
         
-        if response.status_code == 200:
-            content = response.text
-            count_patterns = [
-                r'"total"\s*:\s*(\d+)',
-                r'"totalCount"\s*:\s*(\d+)',
-                r'"productCount"\s*:\s*(\d+)',
-                r'(\d+)\s*(?:items?|products?|results?)',
-            ]
-            
-            for pattern in count_patterns:
-                match = re.search(pattern, content, re.IGNORECASE)
-                if match:
-                    return int(match.group(1))
-            
-            product_links = re.findall(r'href="[^"]*\/p\/\d+', content)
-            if product_links:
-                return len(set(product_links))
-            
-            return 0
-        else:
-            print(f"[STATUS] HTTP {response.status_code} for URL")
-            return 0
-            
+        scraper_instance.page.wait_for_selector('a[href*="/p/"]', timeout=15000)
+        scraper_instance._random_delay(1, 2)
+        
+        links = scraper_instance.page.locator('a[href*="/p/"]').all()
+        
+        product_urls = set()
+        for link in links:
+            try:
+                href = link.get_attribute('href')
+                if href and '/p/' in href:
+                    base_url = href.split('?')[0]
+                    product_urls.add(base_url)
+            except Exception:
+                continue
+        
+        count = len(product_urls)
+        print(f"[STATUS] Found {count} products")
+        return count
+        
     except Exception as e:
-        print(f"[STATUS] Error fetching stock count: {e}")
+        print(f"[STATUS] Error fetching stock count with Playwright: {e}")
         return 0
 
 
@@ -155,15 +151,15 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /status command - Show MEN/WOMEN stock counts."""
+    """Handle /status command - Show MEN/WOMEN stock counts using Playwright."""
     if not is_authorized(update):
         return
     
-    await update.message.reply_text("Fetching stock counts... Please wait.")
+    await update.message.reply_text("Fetching stock counts using browser... This may take a moment.")
     
     loop = asyncio.get_event_loop()
-    men_count = await loop.run_in_executor(None, fetch_stock_count_from_url, MEN_URL)
-    women_count = await loop.run_in_executor(None, fetch_stock_count_from_url, WOMEN_URL)
+    men_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, MEN_URL)
+    women_count = await loop.run_in_executor(None, fetch_stock_count_with_playwright, WOMEN_URL)
     
     status_text = (
         "SHEIN Verse Stock Status\n\n"
