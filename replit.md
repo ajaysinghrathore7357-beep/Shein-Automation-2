@@ -20,14 +20,17 @@ Both users can independently configure their URLs and pincodes. Data is fully is
 ## How to Run
 1. Set environment variable: `TELEGRAM_BOT_TOKEN`
 2. Run `python bot.py`
-3. Each user configures via Telegram: `/seturl`, `/setpin`, `/settoken`
-4. Bot runs auto-checks every 5 minutes for all users
+3. Login via `/login <phone>` and `/otp <code>`
+4. Configure URLs and pincodes
+5. Bot runs auto-checks every 5 minutes for all users
 
 ## Telegram Commands
 | Command | Description |
 |---------|-------------|
 | `/start` | Welcome message |
-| `/status` | View MEN/WOMEN stock counts (requires auth cookies) |
+| `/login <phone>` | Start SHEIN OTP login |
+| `/otp <code>` | Complete login with OTP code |
+| `/status` | View MEN/WOMEN stock counts |
 | `/mystatus` | View your personal configuration |
 | `/seturl <url>` | Add a SHEIN filtered URL (supports multiple URLs) |
 | `/seturl` | View all your configured URLs |
@@ -40,10 +43,11 @@ Both users can independently configure their URLs and pincodes. Data is fully is
 | `/help` | Show help |
 
 ## Key Features
+- **OTP Login** - Login to SHEIN via phone number and OTP
 - **Multi-user support** with fully isolated data per user
 - **Multiple URLs per user** - monitor several filtered pages at once
 - `/rmurl` with inline buttons for easy URL removal
-- `/status` uses SHEIN API for accurate MEN/WOMEN stock counts
+- `/status` uses Playwright for MEN/WOMEN stock counts
 - Automatic scheduled checks (configurable interval, default 5 min)
 - Sequential processing with global lock prevents race conditions
 - Only processes new/unseen products
@@ -51,6 +55,14 @@ Both users can independently configure their URLs and pincodes. Data is fully is
 - Silent when no matches (no spam)
 - Per-user JSON database files in `data/` directory
 - Headless browser for server environment
+- Concurrent updates - bot responds during checks
+
+## OTP Login Flow
+1. Send `/login <phone_number>` (e.g., `/login 9876543210`)
+2. Bot opens SHEIN login page and requests OTP
+3. Receive OTP on your phone
+4. Send `/otp <code>` (e.g., `/otp 123456`)
+5. Bot completes login and saves session
 
 ## Per-User Data Storage
 Each user gets their own JSON file:
@@ -67,12 +79,6 @@ Each file stores:
 - seenProducts
 - deliveries
 
-## /status API Endpoint
-The `/status` command fetches stock counts via SHEIN API:
-- Uses user's auth cookies for authentication
-- Returns accurate total counts for MEN and WOMEN categories
-- Requires `/settoken` to be configured first
-
 ## Environment Variables
 | Variable | Description |
 |----------|-------------|
@@ -88,20 +94,15 @@ The `/status` command fetches stock counts via SHEIN API:
 - Per-user callbacks route notifications to correct user
 - Auto-check processes all users sequentially
 - All URLs for a user are processed in sequence during each check
+- Concurrent updates enabled for responsive bot during checks
 
 ## Recent Changes
+- 2026-01-28: Added OTP login with /login and /otp commands
+- 2026-01-28: Enabled concurrent updates for responsive bot
 - 2026-01-28: Added multiple URL support per user
 - 2026-01-28: Added /rmurl command with inline buttons
-- 2026-01-28: Updated /status to use SHEIN API for accurate counts
+- 2026-01-28: Updated /status to use Playwright for stock counts
 - 2026-01-28: Implemented multi-user support with isolated JSON storage
 - 2026-01-28: Added /mystatus command for personal configuration
 - 2026-01-28: Per-user notification queues with closure-based callbacks
 - 2026-01-28: Global lock for serialized check processing
-
-## API Authentication
-SHEIN India's API requires authentication cookies for delivery checking and /status. To enable this:
-1. Log into sheinindia.in in your browser
-2. Open Developer Tools (F12) > Network tab
-3. Click any request and copy the Cookie header value
-4. Send it to the bot using /settoken command
-Note: Cookies may expire and need to be refreshed periodically.

@@ -1,17 +1,8 @@
-2026/01/28-20:00:37.035 4ff8 Reusing MANIFEST /home/runner/workspace/browser_data/Default/Local Storage/leveldb/MANIFEST-000001
-2026/01/28-20:00:37.043 4ff8 Recovering log #39
-2026/01/28-20:00:37.044 4ff8 Level-0 table #41: started
-2026/01/28-20:00:37.060 4ff8 Level-0 table #41: 15398 bytes OK
-2026/01/28-20:00:37.068 4ff8 Delete type=0 #39
-2026/01/28-20:01:37.072 4ff9 Level-0 table #44: started
-2026/01/28-20:01:37.075 4ff9 Level-0 table #44: 15359 bytes OK
-2026/01/28-20:01:37.080 4ff9 Delete type=0 #42
-2026/01/28-20:01:37.081 4ff9 Compacting 4@0 + 1@1 files
-2026/01/28-20:01:37.084 4ff9 Generated table #45@0: 12 keys, 15359 bytes
-2026/01/28-20:01:37.084 4ff9 Compacted 4@0 + 1@1 files => 15359 bytes
-2026/01/28-20:01:37.088 4ff9 compacted to: files[ 0 1 1 0 0 0 0 ]
-2026/01/28-20:01:37.089 4ff9 Delete type=2 #33
-2026/01/28-20:01:37.089 4ff9 Delete type=2 #36
-2026/01/28-20:01:37.089 4ff9 Delete type=2 #38
-2026/01/28-20:01:37.089 4ff9 Delete type=2 #41
-2026/01/28-20:01:37.089 4ff9 Delete type=2 #44
+2026/01/28-20:03:01.047 52ca Reusing MANIFEST /home/runner/workspace/browser_data/Default/Local Storage/leveldb/MANIFEST-000001
+2026/01/28-20:03:01.053 52ca Recovering log #43
+2026/01/28-20:03:01.054 52ca Level-0 table #47: started
+2026/01/28-20:03:01.191 52ca Level-0 table #47: 27200 bytes OK
+2026/01/28-20:03:01.214 52ca Delete type=0 #43
+2026/01/28-20:04:01.217 52cc Level-0 table #50: started
+2026/01/28-20:04:01.253 52cc Level-0 table #50: 15361 bytes OK
+2026/01/28-20:04:01.266 52cc Delete type=0 #48

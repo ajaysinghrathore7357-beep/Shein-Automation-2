@@ -80,6 +80,17 @@ class SheinScraper:
         self.page = self.context.new_page()
         print("[SCRAPER] Browser started successfully (headless mode)")
     
+    def close_browser(self) -> None:
+        """Close the browser and clean up resources."""
+        try:
+            if self.context:
+                self.context.close()
+            if self.playwright:
+                self.playwright.stop()
+            print("[SCRAPER] Browser closed")
+        except Exception as e:
+            print(f"[SCRAPER] Error closing browser: {e}")
+    
     def check_login_required(self) -> bool:
         """
         Check if login is required and wait for user to log in if needed.
@@ -107,6 +118,118 @@ class SheinScraper:
         except Exception as e:
             print(f"[SCRAPER] Error during login check: {e}")
             return True  # Continue anyway
+    
+    def start_otp_login(self, phone_number: str) -> Dict[str, Any]:
+        """
+        Start OTP login process by entering phone number and requesting OTP.
+        Returns status dict with success/error info.
+        """
+        try:
+            print(f"[LOGIN] Starting OTP login for phone: {phone_number}")
+            
+            # Navigate to login page
+            self.page.goto("https://www.sheinindia.in/user/auth/login", wait_until='domcontentloaded', timeout=30000)
+            self._random_delay(2, 3)
+            
+            # Look for phone/mobile login option
+            phone_tab = self.page.locator('text=/phone|mobile|otp/i').first
+            if phone_tab.count() > 0:
+                phone_tab.click()
+                self._random_delay(1, 2)
+            
+            # Find phone input field
+            phone_input = self.page.locator('input[type="tel"], input[name*="phone"], input[name*="mobile"], input[placeholder*="phone"], input[placeholder*="mobile"]').first
+            if phone_input.count() == 0:
+                # Try alternative selectors
+                phone_input = self.page.locator('input[type="text"]').first
+            
+            if phone_input.count() == 0:
+                return {"success": False, "error": "Could not find phone input field"}
+            
+            # Clear and enter phone number
+            phone_input.click()
+            phone_input.fill("")
+            self._random_delay(0.5, 1)
+            phone_input.fill(phone_number)
+            self._random_delay(1, 2)
+            
+            # Click Get OTP / Send OTP button
+            otp_button = self.page.locator('button:has-text("OTP"), button:has-text("Send"), button:has-text("Get"), button:has-text("Continue")').first
+            if otp_button.count() == 0:
+                otp_button = self.page.locator('button[type="submit"]').first
+            
+            if otp_button.count() == 0:
+                return {"success": False, "error": "Could not find OTP request button"}
+            
+            otp_button.click()
+            self._random_delay(2, 3)
+            
+            # Check for error messages
+            error_msg = self.page.locator('.error, .alert-error, [class*="error"]').first
+            if error_msg.count() > 0:
+                error_text = error_msg.inner_text()
+                if error_text and len(error_text) > 5:
+                    return {"success": False, "error": f"SHEIN error: {error_text}"}
+            
+            print(f"[LOGIN] OTP requested for {phone_number}")
+            return {"success": True, "message": "OTP sent to your phone. Use /otp <code> to complete login."}
+            
+        except Exception as e:
+            print(f"[LOGIN] Error starting OTP login: {e}")
+            return {"success": False, "error": str(e)}
+    
+    def complete_otp_login(self, otp_code: str) -> Dict[str, Any]:
+        """
+        Complete OTP login by entering the OTP code.
+        Returns status dict with success/error info.
+        """
+        try:
+            print(f"[LOGIN] Completing login with OTP: {otp_code}")
+            
+            # Find OTP input field
+            otp_input = self.page.locator('input[type="tel"], input[name*="otp"], input[name*="code"], input[placeholder*="OTP"], input[placeholder*="code"], input[maxlength="6"], input[maxlength="4"]').first
+            
+            if otp_input.count() == 0:
+                # Try to find any visible input that might be OTP
+                otp_input = self.page.locator('input:visible').first
+            
+            if otp_input.count() == 0:
+                return {"success": False, "error": "Could not find OTP input field. Please start login again with /login"}
+            
+            # Enter OTP
+            otp_input.click()
+            otp_input.fill("")
+            self._random_delay(0.3, 0.5)
+            otp_input.fill(otp_code)
+            self._random_delay(1, 2)
+            
+            # Click Verify/Submit button
+            verify_button = self.page.locator('button:has-text("Verify"), button:has-text("Submit"), button:has-text("Login"), button:has-text("Sign"), button:has-text("Continue")').first
+            if verify_button.count() == 0:
+                verify_button = self.page.locator('button[type="submit"]').first
+            
+            if verify_button.count() > 0:
+                verify_button.click()
+                self._random_delay(3, 5)
+            
+            # Check if login was successful by looking for user indicators
+            self.page.goto("https://www.sheinindia.in/", wait_until='domcontentloaded', timeout=30000)
+            self._random_delay(2, 3)
+            
+            # Check for logged-in indicators
+            user_element = self.page.locator('[class*="user"], [class*="account"], [class*="profile"]').first
+            sign_in_visible = self.page.locator('text=/sign in|log in/i').first
+            
+            if sign_in_visible.count() == 0:
+                self.is_logged_in = True
+                print("[LOGIN] Login successful!")
+                return {"success": True, "message": "Login successful! You are now logged in to SHEIN."}
+            else:
+                return {"success": False, "error": "Login may have failed. Please try again."}
+            
+        except Exception as e:
+            print(f"[LOGIN] Error completing OTP login: {e}")
+            return {"success": False, "error": str(e)}
     
     def collect_product_links(self, filtered_url: str) -> List[str]:
         """
