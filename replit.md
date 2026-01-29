@@ -92,6 +92,7 @@ Each file stores:
 | Variable | Description |
 |----------|-------------|
 | TELEGRAM_BOT_TOKEN | Bot token from @BotFather (required) |
+| AUTHORIZED_USERS | Comma-separated Telegram user IDs (e.g., `123456,789012`) |
 | CHECK_INTERVAL_MINUTES | Check frequency (default: 2) |
 | MAX_PRODUCTS | Max products per check (default: 30) |
 | PROXY_USERNAME | Proxy authentication username |

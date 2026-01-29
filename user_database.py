@@ -11,7 +11,14 @@ from typing import Dict, Any, List, Optional
 
 DATA_DIR = "./data"
 
-AUTHORIZED_USERS = ["7194175926", "1950577113"]
+def _load_authorized_users() -> List[str]:
+    """Load authorized users from environment variable or use defaults."""
+    env_users = os.environ.get('AUTHORIZED_USERS', '')
+    if env_users:
+        return [u.strip() for u in env_users.split(',') if u.strip()]
+    return ["7194175926", "1950577113"]
+
+AUTHORIZED_USERS = _load_authorized_users()
 
 def get_default_user_data(user_id: str) -> Dict[str, Any]:
     """Return default structure for a new user."""
