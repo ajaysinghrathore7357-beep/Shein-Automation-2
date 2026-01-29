@@ -1,1 +1,13 @@
-{"userId": "1950577113", "monitorUrl": null, "pincodes": ["335704"], "authCookies": null, "lastKnownStock": 0, "lastCheckedTimestamp": null, "seenProducts": [], "deliveries": [], "settings": {}}
+{
+  "userId": "1950577113",
+  "pincodes": [
+    "335704"
+  ],
+  "authCookies": null,
+  "lastKnownStock": 0,
+  "lastCheckedTimestamp": "2026-01-29T14:31:17.284262",
+  "seenProducts": [],
+  "deliveries": [],
+  "settings": {},
+  "monitorUrls": []
+}
