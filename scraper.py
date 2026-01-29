@@ -228,17 +228,17 @@ def api_login_verify_otp(phone_number: str, otp: str) -> Dict[str, Any]:
 
 def fetch_products_api(filtered_url: str, user_cookies: str = None) -> List[Dict[str, Any]]:
     """
-    Fetch products via SHEIN API using proxy.
-    Parses the filtered URL to extract category and filters.
+    Fetch products via SHEIN API using cURL subprocess.
+    Uses cURL to bypass blocking that Python requests might trigger.
     Returns list of product dicts with code, name, price, image, url.
     """
+    import subprocess
+    import json as json_module
+    
     try:
-        # Parse the URL to build API request
-        # Example: https://www.sheinindia.in/c/sverse-5939-37961?facets=genderfilter:Men
         parsed = urllib.parse.urlparse(filtered_url)
         path_parts = parsed.path.strip('/').split('/')
         
-        # Extract category code
         category_code = None
         for part in path_parts:
             if 'sverse' in part.lower() or part.startswith('c/'):
@@ -246,7 +246,6 @@ def fetch_products_api(filtered_url: str, user_cookies: str = None) -> List[Dict
                 break
         
         if not category_code:
-            # Try to extract from path
             if len(path_parts) >= 2 and path_parts[0] == 'c':
                 category_code = path_parts[1]
             elif len(path_parts) >= 1:
@@ -256,12 +255,9 @@ def fetch_products_api(filtered_url: str, user_cookies: str = None) -> List[Dict
             print(f"[API] Could not extract category from URL: {filtered_url}")
             return []
         
-        # Parse query params for filters
         query_params = urllib.parse.parse_qs(parsed.query)
         facets = query_params.get('facets', [''])[0]
         
-        # Build API URL
-        api_url = f"https://www.sheinindia.in/api/category/{category_code}"
         params = {
             'fields': 'SITE',
             'currentPage': '0',
@@ -278,63 +274,85 @@ def fetch_products_api(filtered_url: str, user_cookies: str = None) -> List[Dict
         
         if facets:
             params['facets'] = facets
-            params['query'] = f':relevance:{facets.replace(":", "%3A")}'
+            params['query'] = f':relevance:{facets}'
         
-        headers = {
-            'authority': 'www.sheinindia.in',
-            'accept': 'application/json',
-            'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
-            'accept-encoding': 'gzip, deflate, br',
-            'referer': filtered_url,
-            'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
-            'x-tenant-id': 'SHEIN',
-            'sec-ch-ua': '"Chromium";v="137", "Not/A)Brand";v="24"',
-            'sec-ch-ua-mobile': '?1',
-            'sec-ch-ua-platform': '"Android"',
-            'sec-fetch-dest': 'empty',
-            'sec-fetch-mode': 'cors',
-            'sec-fetch-site': 'same-origin',
-        }
+        query_string = urllib.parse.urlencode(params)
+        api_url = f"https://www.sheinindia.in/api/category/{category_code}?{query_string}"
         
-        # Essential cookies for API access
         base_cookies = 'V=1; deviceId=R8RkVsXwi4j0zW82Wu8iK; LS=LOGGED_IN; customerType=Existing; bookingType=SHEIN; storeTypes=shein;'
-        if user_cookies:
-            headers['cookie'] = user_cookies
-        else:
-            headers['cookie'] = base_cookies
+        cookies = user_cookies if user_cookies else base_cookies
+        
+        curl_cmd = [
+            'curl', '-s', '-L', '--compressed',
+            '-H', 'accept: application/json',
+            '-H', 'accept-language: en-GB,en-US;q=0.9,en;q=0.8',
+            '-H', f'referer: {filtered_url}',
+            '-H', 'user-agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+            '-H', 'x-tenant-id: SHEIN',
+            '-H', 'sec-ch-ua: "Chromium";v="137", "Not/A)Brand";v="24"',
+            '-H', 'sec-ch-ua-mobile: ?1',
+            '-H', 'sec-ch-ua-platform: "Android"',
+            '-H', 'sec-fetch-dest: empty',
+            '-H', 'sec-fetch-mode: cors',
+            '-H', 'sec-fetch-site: same-origin',
+            '-H', f'cookie: {cookies}',
+            '--max-time', '30'
+        ]
         
         proxy = get_proxy()
-        print(f"[API] Fetching products from: {api_url}")
+        if proxy:
+            proxy_url = proxy.get('http', '') or proxy.get('https', '')
+            if proxy_url:
+                curl_cmd.extend(['--proxy', proxy_url])
         
-        response = requests.get(api_url, params=params, headers=headers, proxies=proxy, timeout=20)
+        curl_cmd.append(api_url)
         
-        if response.status_code == 200:
-            data = response.json()
-            products = data.get('products', [])
-            
-            result = []
-            for p in products:
-                code = p.get('code', '')
-                if not code:
-                    continue
-                
-                # Extract product info
-                color_data = p.get('fnlColorVariantData', {})
-                product_info = {
-                    'code': code,
-                    'name': color_data.get('brandName', '') + ' ' + p.get('name', ''),
-                    'price': p.get('price', {}).get('value', 0),
-                    'image': color_data.get('outfitPictureURL', ''),
-                    'url': f"https://www.sheinindia.in/p/{code}"
-                }
-                result.append(product_info)
-            
-            print(f"[API] Found {len(result)} products via API")
-            return result
-        else:
-            print(f"[API] Failed to fetch products: HTTP {response.status_code}")
+        print(f"[API] Fetching products from: https://www.sheinindia.in/api/category/{category_code}")
+        
+        result = subprocess.run(curl_cmd, capture_output=True, text=True, timeout=35)
+        
+        if result.returncode != 0:
+            print(f"[API] cURL failed: {result.stderr[:100] if result.stderr else 'Unknown error'}")
             return []
+        
+        output = result.stdout.strip()
+        if not output:
+            print(f"[API] Empty response from cURL")
+            return []
+        
+        try:
+            data = json_module.loads(output)
+        except json_module.JSONDecodeError:
+            if 'Access Denied' in output or '403' in output:
+                print(f"[API] Access denied (403)")
+            else:
+                print(f"[API] Invalid JSON response: {output[:100]}")
+            return []
+        
+        products = data.get('products', [])
+        
+        result_list = []
+        for p in products:
+            code = p.get('code', '')
+            if not code:
+                continue
             
+            color_data = p.get('fnlColorVariantData', {})
+            product_info = {
+                'code': code,
+                'name': color_data.get('brandName', '') + ' ' + p.get('name', ''),
+                'price': p.get('price', {}).get('value', 0),
+                'image': color_data.get('outfitPictureURL', ''),
+                'url': f"https://www.sheinindia.in/p/{code}"
+            }
+            result_list.append(product_info)
+        
+        print(f"[API] Found {len(result_list)} products via cURL")
+        return result_list
+            
+    except subprocess.TimeoutExpired:
+        print(f"[API] cURL timeout")
+        return []
     except Exception as e:
         print(f"[API] Error fetching products: {e}")
         return []
