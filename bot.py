@@ -100,10 +100,13 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/listpin - List all pincodes\n\n"
         "MONITORING:\n"
         "/mystatus - View your configuration\n"
-        "/check - Run manual check now\n\n"
+        "/check - Run manual check now\n"
+        "/resend - Resend pending notifications\n"
+        "/clearseen - Clear seen products (re-check all)\n\n"
         "TIPS:\n"
         "- Use /login for OTP-based login\n"
-        "- You can add multiple URLs to monitor"
+        "- You can add multiple URLs to monitor\n"
+        "- Use /resend if notifications were missed"
     )
     await update.message.reply_text(help_text)
 
@@ -545,6 +548,57 @@ async def check_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await run_check_for_user(user_id, update.effective_chat.id, context)
 
 
+async def resend_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle /resend command - Resend all unnotified deliveries."""
+    if not is_authorized(update):
+        return
+    
+    user_id = get_user_id(update)
+    chat_id = update.effective_chat.id
+    
+    deliverables = user_database.get_user_new_deliverables(user_id)
+    
+    if not deliverables:
+        await update.message.reply_text("No pending notifications to send.")
+        return
+    
+    await update.message.reply_text(f"Sending {len(deliverables)} pending notifications...")
+    
+    sent = 0
+    for product_url, pincode in deliverables:
+        try:
+            message = (
+                "DELIVERY AVAILABLE!\n\n"
+                f"PINCODE: {pincode}\n"
+                f"LINK: {product_url}"
+            )
+            await context.bot.send_message(chat_id=chat_id, text=message)
+            sent += 1
+            await asyncio.sleep(0.3)
+        except Exception as e:
+            print(f"[BOT] Error sending notification: {e}")
+    
+    await update.message.reply_text(f"Sent {sent} notifications!")
+
+
+async def clearseen_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle /clearseen command - Clear all seen products to re-check."""
+    if not is_authorized(update):
+        return
+    
+    user_id = get_user_id(update)
+    
+    data = user_database.load_user_data(user_id)
+    old_count = len(data.get("seenProducts", []))
+    data["seenProducts"] = []
+    user_database.save_user_data(user_id, data)
+    
+    await update.message.reply_text(
+        f"Cleared {old_count} seen products.\n\n"
+        "Next check will treat all products as new!"
+    )
+
+
 async def auto_check_job(context: ContextTypes.DEFAULT_TYPE):
     """Job callback for automatic scheduled checks - processes ALL users."""
     global next_check_time
@@ -855,6 +909,8 @@ def main():
     app.add_handler(CommandHandler("login", login_command))
     app.add_handler(CommandHandler("otp", otp_command))
     app.add_handler(CommandHandler("check", check_command))
+    app.add_handler(CommandHandler("resend", resend_command))
+    app.add_handler(CommandHandler("clearseen", clearseen_command))
     
     print("[BOT] Bot started! Waiting for commands...")
     print("[BOT] Auto-check will run automatically on schedule")

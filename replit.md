@@ -48,6 +48,8 @@ Both users can independently configure their URLs, pincodes, and authentication.
 | `/listpin` | List all pincodes |
 | `/settoken <cookies>` | Set SHEIN auth cookies manually |
 | `/check` | Manual check now |
+| `/resend` | Resend all pending notifications |
+| `/clearseen` | Clear seen products (re-check all) |
 | `/help` | Show help |
 
 ## Key Features
