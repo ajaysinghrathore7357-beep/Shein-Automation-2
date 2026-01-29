@@ -102,7 +102,27 @@
     "https://www.sheinindia.in/p/443384343001",
     "https://www.sheinindia.in/p/443384351010",
     "https://www.sheinindia.in/p/443387933010",
-    "https://www.sheinindia.in/p/443384369011"
+    "https://www.sheinindia.in/p/443384369011",
+    "https://www.sheinindia.in/p/443387933015",
+    "https://www.sheinindia.in/p/443384400011",
+    "https://www.sheinindia.in/p/443386863006",
+    "https://www.sheinindia.in/p/443384343014",
+    "https://www.sheinindia.in/p/443329787009",
+    "https://www.sheinindia.in/p/443381514004",
+    "https://www.sheinindia.in/p/443336313003",
+    "https://www.sheinindia.in/p/443383080001",
+    "https://www.sheinindia.in/p/443383076007",
+    "https://www.sheinindia.in/p/443381514014",
+    "https://www.sheinindia.in/p/443387986008",
+    "https://www.sheinindia.in/p/443384470018",
+    "https://www.sheinindia.in/p/443386127009",
+    "https://www.sheinindia.in/p/443330752012",
+    "https://www.sheinindia.in/p/443380970004",
+    "https://www.sheinindia.in/p/443384704012",
+    "https://www.sheinindia.in/p/443387951022",
+    "https://www.sheinindia.in/p/443329048011",
+    "https://www.sheinindia.in/p/443384427012",
+    "https://www.sheinindia.in/p/443383193022"
   ],
   "deliveries": [
     {
@@ -222,6 +242,125 @@
       "pincode": "335704",
       "first_found": "2026-01-29T12:18:36.298281",
       "last_checked": "2026-01-29T12:18:36.298291",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443387933015",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:18:38.481173",
+      "last_checked": "2026-01-29T12:18:38.481182",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443384400011",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:18:41.482199",
+      "last_checked": "2026-01-29T12:18:41.482224",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443386863006",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:18:45.044419",
+      "last_checked": "2026-01-29T12:18:45.044428",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443384343014",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:18:49.828284",
+      "last_checked": "2026-01-29T12:18:49.828297",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443329787009",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:18:52.174156",
+      "last_checked": "2026-01-29T12:18:52.174168",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443336313003",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:18:59.096943",
+      "last_checked": "2026-01-29T12:18:59.096951",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443383080001",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:19:03.062167",
+      "last_checked": "2026-01-29T12:19:03.062177",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443383076007",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:19:05.580985",
+      "last_checked": "2026-01-29T12:19:05.580995",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443387986008",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:19:56.868871",
+      "last_checked": "2026-01-29T12:19:56.868882",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443384470018",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:20:00.192595",
+      "last_checked": "2026-01-29T12:20:00.192603",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443386127009",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:20:03.516108",
+      "last_checked": "2026-01-29T12:20:03.516117",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443330752012",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:20:06.108967",
+      "last_checked": "2026-01-29T12:20:06.108977",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443384704012",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:20:13.012431",
+      "last_checked": "2026-01-29T12:20:13.012440",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443387951022",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:20:16.105798",
+      "last_checked": "2026-01-29T12:20:16.105808",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443329048011",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:20:18.370548",
+      "last_checked": "2026-01-29T12:20:18.370557",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443384427012",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:20:21.374894",
+      "last_checked": "2026-01-29T12:20:21.374903",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443383193022",
+      "pincode": "335704",
+      "first_found": "2026-01-29T12:20:25.283283",
+      "last_checked": "2026-01-29T12:20:25.283294",
       "notified": false
     }
   ],

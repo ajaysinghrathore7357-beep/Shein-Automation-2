@@ -548,17 +548,17 @@ async def check_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("A check is already in progress for you. Please wait...")
         return
     
-    filtered_url = user_database.get_user_url(user_id)
+    urls = user_database.get_user_urls(user_id)
     pincodes = user_database.get_user_pincodes(user_id)
     
-    if not filtered_url:
+    if not urls:
         await update.message.reply_text(
             "No URL configured!\n\n"
             "Use /seturl to set your SHEIN filtered URL first."
         )
         return
     
-    url_display = filtered_url[:50] + "..." if len(filtered_url) > 50 else filtered_url
+    url_display = f"{len(urls)} URL(s) configured"
     pincodes_str = ', '.join(pincodes) if pincodes else "None"
     
     await update.message.reply_text(
