@@ -290,15 +290,23 @@ def fetch_products_api(filtered_url: str, user_cookies: str = None) -> List[Dict
         if original_query:
             referer_url += f"?{original_query}"
         
+        base_cookies = 'V=1; deviceId=R8RkVsXwi4j0zW82Wu8iK; LS=LOGGED_IN; customerType=Existing; bookingType=SHEIN; storeTypes=shein;'
+        cookies = user_cookies if user_cookies else base_cookies
+        
         curl_cmd = [
             'curl', '-s', '-L', '--compressed',
+            '-H', 'accept: application/json',
+            '-H', 'accept-language: en-GB,en-US;q=0.9,en;q=0.8',
+            '-H', f'referer: {referer_url}',
+            '-H', 'user-agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+            '-H', 'x-tenant-id: SHEIN',
             '-H', 'sec-ch-ua: "Chromium";v="137", "Not/A)Brand";v="24"',
-            '-H', 'Accept: application/json',
-            '-H', f'Referer: {referer_url}',
-            '-H', 'X-TENANT-ID: SHEIN',
             '-H', 'sec-ch-ua-mobile: ?1',
-            '-H', 'User-Agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
             '-H', 'sec-ch-ua-platform: "Android"',
+            '-H', 'sec-fetch-dest: empty',
+            '-H', 'sec-fetch-mode: cors',
+            '-H', 'sec-fetch-site: same-origin',
+            '-H', f'cookie: {cookies}',
             '--max-time', '30'
         ]
         
