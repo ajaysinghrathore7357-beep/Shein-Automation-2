@@ -1,3 +1,3 @@
-2026/01/29-12:30:23.863 1620 Reusing MANIFEST /home/runner/workspace/browser_data/Default/Local Storage/leveldb/MANIFEST-000001
-2026/01/29-12:30:23.877 1620 Recovering log #92
-2026/01/29-12:30:23.880 1620 Reusing old log /home/runner/workspace/browser_data/Default/Local Storage/leveldb/000092.log 
+2026/01/29-12:43:55.695 1acc Reusing MANIFEST /home/runner/workspace/browser_data/Default/Local Storage/leveldb/MANIFEST-000001
+2026/01/29-12:43:55.703 1acc Recovering log #92
+2026/01/29-12:43:55.704 1acc Reusing old log /home/runner/workspace/browser_data/Default/Local Storage/leveldb/000092.log 

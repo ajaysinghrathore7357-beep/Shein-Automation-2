@@ -37,8 +37,30 @@ PROXY_LIST = [
     "170.130.62.42:8800", "170.130.62.151:8800"
 ]
 
+# Check if running on Termux (no proxy needed - Indian IP)
+IS_TERMUX = os.environ.get('TERMUX_VERSION') is not None or os.environ.get('NO_PROXY', '').lower() == 'true'
+
 def get_proxy():
-    """Get a random proxy with authentication."""
+    """Get a random proxy with authentication. Returns None if on Termux or NO_PROXY=true."""
+    if IS_TERMUX:
+        return None
+    
+    # Check for Indian proxy first (for delivery checks)
+    indian_proxy = os.environ.get('INDIAN_PROXY', '')
+    if indian_proxy:
+        username = os.environ.get('PROXY_USERNAME', '')
+        password = os.environ.get('PROXY_PASSWORD', '')
+        if username and password:
+            return {
+                'http': f'http://{username}:{password}@{indian_proxy}',
+                'https': f'http://{username}:{password}@{indian_proxy}'
+            }
+        return {
+            'http': f'http://{indian_proxy}',
+            'https': f'http://{indian_proxy}'
+        }
+    
+    # Fallback to regular proxy list
     proxy_ip = random.choice(PROXY_LIST)
     username = os.environ.get('PROXY_USERNAME', '')
     password = os.environ.get('PROXY_PASSWORD', '')
@@ -46,6 +68,26 @@ def get_proxy():
         return {
             'http': f'http://{username}:{password}@{proxy_ip}',
             'https': f'http://{username}:{password}@{proxy_ip}'
+        }
+    return None
+
+def get_indian_proxy():
+    """Get Indian proxy for delivery checks (cart API). Returns None if not available."""
+    if IS_TERMUX:
+        return None  # No proxy needed on Termux
+    
+    indian_proxy = os.environ.get('INDIAN_PROXY', '')
+    if indian_proxy:
+        username = os.environ.get('PROXY_USERNAME', '')
+        password = os.environ.get('PROXY_PASSWORD', '')
+        if username and password:
+            return {
+                'http': f'http://{username}:{password}@{indian_proxy}',
+                'https': f'http://{username}:{password}@{indian_proxy}'
+            }
+        return {
+            'http': f'http://{indian_proxy}',
+            'https': f'http://{indian_proxy}'
         }
     return None
 
@@ -618,6 +660,123 @@ class SheinScraper:
         
         print(f"[API] Could not determine delivery for product {product_id} to pincode {pincode}")
         return None
+    
+    def check_availability_via_cart(self, product_id: str, user_cookies: str = None) -> Optional[bool]:
+        """
+        Check product availability using cart API.
+        Works on Termux (no proxy) or with Indian proxies.
+        Returns True if product can be added to cart, False if not, None if unable to determine.
+        """
+        auth_cookies = user_cookies
+        if not auth_cookies:
+            auth_cookies = database.get_auth_cookies()
+        
+        if not auth_cookies:
+            print("[CART] No auth cookies available - use /settoken to set them")
+            return None
+        
+        headers = {
+            'authority': 'www.sheinindia.in',
+            'accept': 'application/json',
+            'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
+            'content-type': 'application/json',
+            'cookie': auth_cookies,
+            'origin': 'https://www.sheinindia.in',
+            'referer': f'https://www.sheinindia.in/p/{product_id}',
+            'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+            'sec-ch-ua': '"Chromium";v="137", "Not/A)Brand";v="24"',
+            'sec-ch-ua-mobile': '?1',
+            'sec-ch-ua-platform': '"Android"',
+            'sec-fetch-dest': 'empty',
+            'sec-fetch-mode': 'cors',
+            'sec-fetch-site': 'same-origin',
+            'x-tenant-id': 'SHEIN',
+        }
+        
+        # Get proxy (None on Termux, Indian proxy if configured)
+        proxy = get_indian_proxy()
+        
+        try:
+            # Step 1: Create cart
+            cart_url = 'https://www.sheinindia.in/api/cart/create'
+            
+            # Extract user email from cookies
+            user_email = ''
+            for cookie in auth_cookies.split(';'):
+                if 'U=' in cookie or 'uI=' in cookie:
+                    user_email = cookie.split('=')[1].strip()
+                    break
+            
+            cart_data = {"user": user_email, "accessToken": ""}
+            response = requests.post(cart_url, headers=headers, json=cart_data, proxies=proxy, timeout=15)
+            
+            if response.status_code != 200:
+                if 'Access Denied' in response.text:
+                    print(f"[CART] Blocked by Akamai - need Indian IP or Termux")
+                    return None
+                print(f"[CART] Failed to create cart: {response.status_code}")
+                return None
+            
+            cart_response = response.json()
+            cart_id = cart_response.get('cartId') or cart_response.get('id')
+            
+            if not cart_id:
+                # Try to get existing cart from cookies
+                for cookie in auth_cookies.split(';'):
+                    if 'C=' in cookie:
+                        cart_id = cookie.split('=')[1].strip()
+                        break
+            
+            if not cart_id:
+                print("[CART] No cart ID found")
+                return None
+            
+            print(f"[CART] Using cart: {cart_id}")
+            
+            # Step 2: Try to add product to cart
+            # Build product codes to try (base + size codes)
+            if len(product_id) >= 12:
+                base_id = product_id[:9]
+                product_codes = [product_id]
+                product_codes.extend([f"{base_id}{s:03d}" for s in range(1, 11)])
+            else:
+                product_codes = [f"{product_id}{s:03d}" for s in range(1, 11)]
+            
+            for product_code in product_codes:
+                add_url = f'https://www.sheinindia.in/api/cart/{cart_id}/product/{product_code}/add'
+                add_data = {"quantity": 1}
+                
+                response = requests.post(add_url, headers=headers, json=add_data, proxies=proxy, timeout=15)
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    # Check if product was added successfully
+                    if result.get('success') or result.get('status') == 'ok' or 'cart' in result:
+                        print(f"[CART] Product {product_code} AVAILABLE - added to cart")
+                        return True
+                    elif result.get('error') or result.get('message'):
+                        error_msg = result.get('error') or result.get('message', '')
+                        if 'out of stock' in error_msg.lower() or 'not available' in error_msg.lower():
+                            print(f"[CART] Product {product_code} NOT available: {error_msg}")
+                            return False
+                        # Try next size
+                        continue
+                elif response.status_code == 400:
+                    # Product might not exist with this size code, try next
+                    continue
+                elif 'Access Denied' in response.text:
+                    print(f"[CART] Blocked by Akamai - need Indian IP or Termux")
+                    return None
+            
+            print(f"[CART] Could not determine availability for {product_id}")
+            return None
+            
+        except requests.exceptions.Timeout:
+            print(f"[CART] Request timeout for {product_id}")
+            return None
+        except Exception as e:
+            print(f"[CART] Error checking availability: {e}")
+            return None
     
     def check_pincode_delivery(self, pincode: str) -> Optional[bool]:
         """

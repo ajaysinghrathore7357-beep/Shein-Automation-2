@@ -87,6 +87,21 @@ Each file stores:
 | MAX_PRODUCTS | Max products per check (default: 30) |
 | PROXY_USERNAME | Proxy authentication username |
 | PROXY_PASSWORD | Proxy authentication password |
+| INDIAN_PROXY | Indian proxy IP:PORT for cart/delivery APIs (optional) |
+| NO_PROXY | Set to "true" when running on Termux (uses direct connection) |
+
+## Running on Termux (Indian IP)
+When running on Termux (your phone), set `NO_PROXY=true` environment variable.
+This disables proxy and uses your phone's Indian IP directly, allowing:
+- Product fetching via API
+- Cart-based availability checking (adds to cart to verify availability)
+
+## Running with Indian Proxies
+If you have Indian residential proxies, set:
+- `INDIAN_PROXY=ip:port` (e.g., `103.x.x.x:8080`)
+- `PROXY_USERNAME` and `PROXY_PASSWORD` if required
+
+This enables cart-based availability checks to work.
 
 ## Technical Notes
 - Uses system Chromium from Nix for compatibility
@@ -99,6 +114,8 @@ Each file stores:
 - Concurrent updates enabled for responsive bot during checks
 
 ## Recent Changes
+- 2026-01-29: Added cart-based availability check (works on Termux or with Indian proxies)
+- 2026-01-29: Added NO_PROXY and INDIAN_PROXY environment variables
 - 2026-01-29: Added proxy rotation support (50 proxies with authentication)
 - 2026-01-29: Switched to API-based product fetching with Playwright fallback
 - 2026-01-29: Fixed product code handling for delivery checks (12-digit codes)

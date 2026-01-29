@@ -70,6 +70,10 @@ def main():
             if not new_products:
                 continue
             
+            # Check if we can use cart-based availability check (Termux or Indian proxy)
+            from scraper import IS_TERMUX, get_indian_proxy
+            can_check_cart = IS_TERMUX or get_indian_proxy() is not None
+            
             for product_url in new_products:
                 new_products_found.append(product_url)
                 print(f"[SCRAPER] New product: {product_url}", file=sys.stderr)
@@ -79,14 +83,30 @@ def main():
                     user_database.mark_product_seen(user_id, product_url)
                     continue
                 
-                # Save as potentially deliverable (skip API check - blocked by Akamai)
-                # User will be notified about all new products
-                if pincodes:
-                    for pincode in pincodes:
-                        is_new = user_database.save_delivery_result(user_id, product_url, pincode)
-                        if is_new:
-                            total_deliverable += 1
-                            print(f"[SCRAPER] NEW PRODUCT for {pincode}: {product_url}", file=sys.stderr)
+                # Check availability via cart if on Termux or have Indian proxy
+                is_available = None
+                if can_check_cart and user_cookies:
+                    print(f"[SCRAPER] Checking cart availability for {product_id}...", file=sys.stderr)
+                    is_available = scraper_instance.check_availability_via_cart(product_id, user_cookies)
+                
+                # Only notify if available (or if we can't check, notify all)
+                if is_available is True or is_available is None:
+                    if pincodes:
+                        for pincode in pincodes:
+                            # If we could check and it's available, or if we couldn't check
+                            if is_available is True:
+                                is_new = user_database.save_delivery_result(user_id, product_url, pincode)
+                                if is_new:
+                                    total_deliverable += 1
+                                    print(f"[SCRAPER] AVAILABLE for {pincode}: {product_url}", file=sys.stderr)
+                            elif is_available is None:
+                                # Couldn't check, notify anyway
+                                is_new = user_database.save_delivery_result(user_id, product_url, pincode)
+                                if is_new:
+                                    total_deliverable += 1
+                                    print(f"[SCRAPER] NEW PRODUCT for {pincode}: {product_url}", file=sys.stderr)
+                elif is_available is False:
+                    print(f"[SCRAPER] Product {product_id} NOT available - skipping", file=sys.stderr)
                 
                 user_database.mark_product_seen(user_id, product_url)
         
