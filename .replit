@@ -34,6 +34,8 @@ outputType = "console"
 
 [userenv.shared]
 PINCODES_TO_CHECK = "335704"
+PROXY_USERNAME = "203033"
+PROXY_PASSWORD = "JmNd95Z3vcX"
 
 [deployment]
 deploymentTarget = "vm"

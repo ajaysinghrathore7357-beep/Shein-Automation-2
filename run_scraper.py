@@ -45,11 +45,20 @@ def main():
         print(f"[SCRAPER] Processing URL {url_index + 1}/{len(urls)}: {filtered_url[:60]}...", file=sys.stderr)
         
         try:
-            product_urls = scraper_instance.collect_product_links(filtered_url)
+            # Use API with proxy instead of browser
+            products_data = scraper_instance.fetch_products_via_api(filtered_url, user_cookies)
             
-            if not product_urls:
+            if not products_data:
+                print(f"[SCRAPER] No products found from API, trying browser...", file=sys.stderr)
+                product_urls = scraper_instance.collect_product_links(filtered_url)
+                products_data = [{'code': scraper_instance.extract_product_id(url) or '', 'url': url} for url in product_urls if url]
+            
+            if not products_data:
                 print(f"[SCRAPER] No products found from this URL", file=sys.stderr)
                 continue
+            
+            # Convert to URL format for compatibility
+            product_urls = [p.get('url', f"https://www.sheinindia.in/p/{p.get('code', '')}") for p in products_data if p.get('code') or p.get('url')]
             
             new_products = []
             for product_url in product_urls:

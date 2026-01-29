@@ -4,7 +4,7 @@ Playwright Scraper for SHEIN Verse Product Availability.
 This module handles browser automation to check product availability
 and delivery options for specified pincodes.
 Reads pincodes and URL dynamically from the database.
-Uses SHEIN India API for delivery checks.
+Uses SHEIN India API for delivery checks with proxy support.
 """
 import os
 import time
@@ -15,6 +15,39 @@ from typing import List, Optional, Dict, Any
 from playwright.sync_api import sync_playwright, Browser, BrowserContext, Page
 import config
 import database
+
+# Proxy configuration
+PROXY_LIST = [
+    "196.51.218.250:8800", "196.51.85.213:8800", "170.130.62.221:8800",
+    "170.130.62.251:8800", "196.51.85.127:8800", "196.51.109.6:8800",
+    "170.130.62.223:8800", "77.83.170.168:8800", "196.51.82.112:8800",
+    "196.51.221.158:8800", "196.51.82.238:8800", "196.51.109.52:8800",
+    "77.83.170.30:8800", "196.51.221.46:8800", "196.51.109.31:8800",
+    "196.51.221.125:8800", "196.51.82.106:8800", "170.130.62.211:8800",
+    "196.51.106.100:8800", "196.51.106.117:8800", "196.51.106.149:8800",
+    "196.51.221.174:8800", "196.51.221.102:8800", "77.83.170.124:8800",
+    "196.51.85.7:8800", "196.51.218.236:8800", "196.51.218.169:8800",
+    "196.51.106.30:8800", "196.51.106.69:8800", "196.51.85.59:8800",
+    "196.51.109.138:8800", "77.83.170.222:8800", "196.51.85.156:8800",
+    "170.130.62.24:8800", "196.51.218.179:8800", "77.83.170.79:8800",
+    "196.51.82.198:8800", "196.51.218.227:8800", "196.51.218.60:8800",
+    "196.51.82.59:8800", "196.51.82.120:8800", "196.51.109.8:8800",
+    "196.51.109.151:8800", "196.51.106.16:8800", "77.83.170.91:8800",
+    "170.130.62.27:8800", "196.51.221.38:8800", "196.51.85.207:8800",
+    "170.130.62.42:8800", "170.130.62.151:8800"
+]
+
+def get_proxy():
+    """Get a random proxy with authentication."""
+    proxy_ip = random.choice(PROXY_LIST)
+    username = os.environ.get('PROXY_USERNAME', '')
+    password = os.environ.get('PROXY_PASSWORD', '')
+    if username and password:
+        return {
+            'http': f'http://{username}:{password}@{proxy_ip}',
+            'https': f'http://{username}:{password}@{proxy_ip}'
+        }
+    return None
 
 
 class SheinScraper:
@@ -231,6 +264,120 @@ class SheinScraper:
             print(f"[LOGIN] Error completing OTP login: {e}")
             return {"success": False, "error": str(e)}
     
+    def fetch_products_via_api(self, filtered_url: str, user_cookies: str = None) -> List[Dict[str, Any]]:
+        """
+        Fetch products via SHEIN API using proxy.
+        Parses the filtered URL to extract category and filters.
+        Returns list of product dicts with code, name, price, image, url.
+        """
+        try:
+            # Parse the URL to build API request
+            # Example: https://www.sheinindia.in/c/sverse-5939-37961?facets=genderfilter:Men
+            import urllib.parse
+            parsed = urllib.parse.urlparse(filtered_url)
+            path_parts = parsed.path.strip('/').split('/')
+            
+            # Extract category code
+            category_code = None
+            for part in path_parts:
+                if 'sverse' in part.lower() or part.startswith('c/'):
+                    category_code = part.replace('c/', '')
+                    break
+            
+            if not category_code:
+                # Try to extract from path
+                if len(path_parts) >= 2 and path_parts[0] == 'c':
+                    category_code = path_parts[1]
+                elif len(path_parts) >= 1:
+                    category_code = path_parts[-1]
+            
+            if not category_code:
+                print(f"[API] Could not extract category from URL: {filtered_url}")
+                return []
+            
+            # Parse query params for filters
+            query_params = urllib.parse.parse_qs(parsed.query)
+            facets = query_params.get('facets', [''])[0]
+            
+            # Build API URL
+            api_url = f"https://www.sheinindia.in/api/category/{category_code}"
+            params = {
+                'fields': 'SITE',
+                'currentPage': '0',
+                'pageSize': '60',
+                'format': 'json',
+                'gridColumns': '2',
+                'customerType': 'Existing',
+                'includeUnratedProducts': 'false',
+                'advfilter': 'true',
+                'platform': 'Desktop',
+                'displayRatings': 'true',
+                'store': 'shein'
+            }
+            
+            if facets:
+                params['facets'] = facets
+                params['query'] = f':relevance:{facets.replace(":", "%3A")}'
+            
+            headers = {
+                'authority': 'www.sheinindia.in',
+                'accept': 'application/json',
+                'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
+                'accept-encoding': 'gzip, deflate, br',
+                'referer': filtered_url,
+                'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+                'x-tenant-id': 'SHEIN',
+                'sec-ch-ua': '"Chromium";v="137", "Not/A)Brand";v="24"',
+                'sec-ch-ua-mobile': '?1',
+                'sec-ch-ua-platform': '"Android"',
+                'sec-fetch-dest': 'empty',
+                'sec-fetch-mode': 'cors',
+                'sec-fetch-site': 'same-origin',
+            }
+            
+            # Essential cookies for API access
+            base_cookies = 'V=1; deviceId=R8RkVsXwi4j0zW82Wu8iK; LS=LOGGED_IN; customerType=Existing; bookingType=SHEIN; storeTypes=shein;'
+            if user_cookies:
+                headers['cookie'] = user_cookies
+            else:
+                headers['cookie'] = base_cookies
+            
+            proxy = get_proxy()
+            print(f"[API] Fetching products from: {api_url} (via proxy)")
+            
+            response = requests.get(api_url, params=params, headers=headers, proxies=proxy, timeout=20)
+            
+            if response.status_code == 200:
+                data = response.json()
+                products = data.get('products', [])
+                
+                result = []
+                for p in products:
+                    code = p.get('code', '')
+                    if not code:
+                        continue
+                    
+                    # Extract product info
+                    color_data = p.get('fnlColorVariantData', {})
+                    product_info = {
+                        'code': code,
+                        'name': color_data.get('brandName', '') + ' ' + p.get('name', ''),
+                        'price': p.get('price', {}).get('value', 0),
+                        'image': color_data.get('outfitPictureURL', ''),
+                        'url': f"https://www.sheinindia.in/p/{code}"
+                    }
+                    result.append(product_info)
+                
+                print(f"[API] Found {len(result)} products via API")
+                return result
+            else:
+                print(f"[API] Failed to fetch products: HTTP {response.status_code}")
+                return []
+                
+        except Exception as e:
+            print(f"[API] Error fetching products: {e}")
+            return []
+    
     def collect_product_links(self, filtered_url: str) -> List[str]:
         """
         Collect product links from the filtered SHEIN page.
@@ -400,16 +547,25 @@ class SheinScraper:
             'x-tenant-id': 'SHEIN',
         }
         
-        # Try size codes from 001 to 010
-        size_codes = ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010']
+        # Build list of product codes to try
+        # If product_id is already 12 digits (includes size), try as-is first
+        # Otherwise try appending size codes 001-010
+        if len(product_id) >= 12:
+            # Already has size code, try as-is and also try base+size variants
+            base_id = product_id[:9]
+            product_codes = [product_id]  # Try full code first
+            product_codes.extend([f"{base_id}{s:03d}" for s in range(1, 11)])
+        else:
+            # No size code, try appending
+            product_codes = [f"{product_id}{s:03d}" for s in range(1, 11)]
         
-        for size_code in size_codes:
-            product_code = f"{product_id}{size_code}"
+        for product_code in product_codes:
             url = f"https://www.sheinindia.in/api/edd/checkDeliveryDetails?productCode={product_code}&postalCode={pincode}&quantity=1&IsExchange=false"
             
             try:
-                # Make API request with browser cookies
-                response = requests.get(url, headers=headers, timeout=10)
+                # Make API request with browser cookies and proxy
+                proxy = get_proxy()
+                response = requests.get(url, headers=headers, proxies=proxy, timeout=15)
                 
                 if response.status_code == 200:
                     data = response.json()

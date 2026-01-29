@@ -1,12 +1,13 @@
 # SHEIN Verse Product Monitor Bot
 
 ## Overview
-A multi-user Telegram bot that automatically monitors SHEIN Verse products for delivery availability. It scrapes new products using Playwright, checks delivery for configured pincodes, and sends instant Telegram notifications. Each user has fully isolated data storage.
+A multi-user Telegram bot that automatically monitors SHEIN Verse products for delivery availability. Uses SHEIN API with proxy rotation to fetch products and check delivery, with Playwright as fallback. Sends instant Telegram notifications for new deliverable products. Each user has fully isolated data storage.
 
 ## Project Structure
 - `bot.py` - Main entry point with Telegram bot, commands, and multi-user support
+- `run_scraper.py` - Subprocess script for running checks (isolates from asyncio)
 - `user_database.py` - Per-user JSON storage for isolated data management
-- `scraper.py` - Playwright automation for SHEIN scraping (headless mode)
+- `scraper.py` - API-based product fetching with proxy support + Playwright fallback
 - `database.py` - Legacy SQLite database module (kept for compatibility)
 - `config.py` - Environment configuration (token, intervals)
 - `data/` - Per-user JSON files (user_7194175926.json, user_1950577113.json)
@@ -42,18 +43,18 @@ Both users can independently configure their URLs and pincodes. Data is fully is
 | `/help` | Show help |
 
 ## Key Features
+- **Proxy-Based API Access** - Uses rotating proxies to access SHEIN India API
 - **OTP Login** - Login to SHEIN via phone number and OTP
 - **Multi-user support** with fully isolated data per user
 - **Multiple URLs per user** - monitor several filtered pages at once
 - `/rmurl` with inline buttons for easy URL removal
-- `/status` uses Playwright for MEN/WOMEN stock counts
-- Automatic scheduled checks (configurable interval, default 5 min)
-- Sequential processing with global lock prevents race conditions
+- Automatic scheduled checks every 2 minutes
+- Sequential processing with async lock (non-blocking)
 - Only processes new/unseen products
 - Persistent browser session (reuses cookies)
 - Silent when no matches (no spam)
 - Per-user JSON database files in `data/` directory
-- Headless browser for server environment
+- Headless browser for server environment (fallback mode)
 - Concurrent updates - bot responds during checks
 
 ## OTP Login Flow
@@ -82,8 +83,10 @@ Each file stores:
 | Variable | Description |
 |----------|-------------|
 | TELEGRAM_BOT_TOKEN | Bot token from @BotFather |
-| CHECK_INTERVAL_MINUTES | Check frequency (default: 5) |
+| CHECK_INTERVAL_MINUTES | Check frequency (default: 2) |
 | MAX_PRODUCTS | Max products per check (default: 30) |
+| PROXY_USERNAME | Proxy authentication username |
+| PROXY_PASSWORD | Proxy authentication password |
 
 ## Technical Notes
 - Uses system Chromium from Nix for compatibility
@@ -96,6 +99,9 @@ Each file stores:
 - Concurrent updates enabled for responsive bot during checks
 
 ## Recent Changes
+- 2026-01-29: Added proxy rotation support (50 proxies with authentication)
+- 2026-01-29: Switched to API-based product fetching with Playwright fallback
+- 2026-01-29: Fixed product code handling for delivery checks (12-digit codes)
 - 2026-01-28: Changed to Selenium-based login (bypasses CDN blocks)
 - 2026-01-28: Reduced auto-check interval to 2 minutes
 - 2026-01-28: Removed /status command
