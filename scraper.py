@@ -255,8 +255,8 @@ def fetch_products_api(filtered_url: str, user_cookies: str = None) -> List[Dict
             print(f"[API] Could not extract category from URL: {filtered_url}")
             return []
         
+        original_query = parsed.query
         query_params = urllib.parse.parse_qs(parsed.query)
-        facets = query_params.get('facets', [''])[0]
         
         params = {
             'fields': 'SITE',
@@ -264,38 +264,41 @@ def fetch_products_api(filtered_url: str, user_cookies: str = None) -> List[Dict
             'pageSize': '60',
             'format': 'json',
             'gridColumns': '2',
+            'segmentIds': '15,8,19',
             'customerType': 'Existing',
             'includeUnratedProducts': 'false',
             'advfilter': 'true',
             'platform': 'Desktop',
+            'showAdsOnNextPage': 'false',
+            'is_ads_enable_plp': 'true',
             'displayRatings': 'true',
+            'customertype': 'Existing',
             'store': 'shein'
         }
         
+        facets = query_params.get('facets', [''])[0]
         if facets:
             params['facets'] = facets
             params['query'] = f':relevance:{facets}'
+        elif 'query' in query_params:
+            params['query'] = query_params['query'][0]
         
-        query_string = urllib.parse.urlencode(params)
+        query_string = urllib.parse.urlencode(params, safe=':')
         api_url = f"https://www.sheinindia.in/api/category/{category_code}?{query_string}"
         
-        base_cookies = 'V=1; deviceId=R8RkVsXwi4j0zW82Wu8iK; LS=LOGGED_IN; customerType=Existing; bookingType=SHEIN; storeTypes=shein;'
-        cookies = user_cookies if user_cookies else base_cookies
+        referer_url = f"https://www.sheinindia.in/c/{category_code}"
+        if original_query:
+            referer_url += f"?{original_query}"
         
         curl_cmd = [
             'curl', '-s', '-L', '--compressed',
-            '-H', 'accept: application/json',
-            '-H', 'accept-language: en-GB,en-US;q=0.9,en;q=0.8',
-            '-H', f'referer: {filtered_url}',
-            '-H', 'user-agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
-            '-H', 'x-tenant-id: SHEIN',
             '-H', 'sec-ch-ua: "Chromium";v="137", "Not/A)Brand";v="24"',
+            '-H', 'Accept: application/json',
+            '-H', f'Referer: {referer_url}',
+            '-H', 'X-TENANT-ID: SHEIN',
             '-H', 'sec-ch-ua-mobile: ?1',
+            '-H', 'User-Agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
             '-H', 'sec-ch-ua-platform: "Android"',
-            '-H', 'sec-fetch-dest: empty',
-            '-H', 'sec-fetch-mode: cors',
-            '-H', 'sec-fetch-site: same-origin',
-            '-H', f'cookie: {cookies}',
             '--max-time', '30'
         ]
         
@@ -330,6 +333,14 @@ def fetch_products_api(filtered_url: str, user_cookies: str = None) -> List[Dict
             return []
         
         products = data.get('products', [])
+        
+        pagination = data.get('pagination', {})
+        total_results = pagination.get('totalNumberOfResults', 0)
+        total_pages = pagination.get('numberOfPages', 0)
+        current_page = pagination.get('currentPage', 0)
+        
+        if total_results > 0:
+            print(f"[API] Total products available: {total_results} (page {current_page + 1}/{total_pages})")
         
         result_list = []
         for p in products:
