@@ -79,14 +79,14 @@ def main():
                     user_database.mark_product_seen(user_id, product_url)
                     continue
                 
-                for pincode in pincodes:
-                    is_deliverable = scraper_instance.check_delivery_via_api(product_id, pincode, user_cookies)
-                    
-                    if is_deliverable:
+                # Save as potentially deliverable (skip API check - blocked by Akamai)
+                # User will be notified about all new products
+                if pincodes:
+                    for pincode in pincodes:
                         is_new = user_database.save_delivery_result(user_id, product_url, pincode)
                         if is_new:
                             total_deliverable += 1
-                            print(f"[SCRAPER] DELIVERY AVAILABLE: {product_url} -> {pincode}", file=sys.stderr)
+                            print(f"[SCRAPER] NEW PRODUCT for {pincode}: {product_url}", file=sys.stderr)
                 
                 user_database.mark_product_seen(user_id, product_url)
         
