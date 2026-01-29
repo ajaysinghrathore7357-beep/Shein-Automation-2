@@ -35,8 +35,5 @@ CHECK_INTERVAL_MINUTES = int(os.environ.get("CHECK_INTERVAL_MINUTES", "2"))
 DEFAULT_WAIT_MIN = 1.5
 DEFAULT_WAIT_MAX = 3.0
 
-# Browser profile directory for persistent login
-BROWSER_PROFILE_DIR = "./browser_data"
-
-# Database file path
+# Database file path (legacy, kept for compatibility)
 DATABASE_PATH = "./shein_monitor.db"

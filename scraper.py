@@ -12,7 +12,6 @@ import urllib.parse
 import requests
 from typing import List, Optional, Dict, Any
 import config
-import database
 
 # Proxy configuration - 50 proxies for rotation
 PROXY_LIST = [
@@ -347,20 +346,15 @@ def check_delivery_via_api(product_id: str, pincode: str, user_cookies: str = No
     Tries common size codes (001-010) until one returns a valid response.
     Returns True if deliverable, False if not, None if unable to determine.
     """
-    auth_cookies = user_cookies
-    
-    if not auth_cookies:
-        auth_cookies = database.get_auth_cookies()
-    
-    if not auth_cookies:
-        print("[API] No auth cookies available - use /settoken to set them")
+    if not user_cookies:
+        print("[API] No auth cookies provided - use /settoken to set them")
         return None
     
     headers = {
         'authority': 'www.sheinindia.in',
         'accept': 'application/json',
         'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
-        'cookie': auth_cookies,
+        'cookie': user_cookies,
         'referer': f'https://www.sheinindia.in/p/{product_id}',
         'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
         'sec-ch-ua': '"Chromium";v="137", "Not/A)Brand";v="24"',
@@ -445,12 +439,8 @@ def check_availability_via_cart(product_id: str, user_cookies: str = None) -> Op
     Works on Termux (no proxy) or with Indian proxies.
     Returns True if product can be added to cart, False if not, None if unable to determine.
     """
-    auth_cookies = user_cookies
-    if not auth_cookies:
-        auth_cookies = database.get_auth_cookies()
-    
-    if not auth_cookies:
-        print("[CART] No auth cookies available - use /settoken to set them")
+    if not user_cookies:
+        print("[CART] No auth cookies provided - use /settoken to set them")
         return None
     
     headers = {
@@ -458,7 +448,7 @@ def check_availability_via_cart(product_id: str, user_cookies: str = None) -> Op
         'accept': 'application/json',
         'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
         'content-type': 'application/json',
-        'cookie': auth_cookies,
+        'cookie': user_cookies,
         'origin': 'https://www.sheinindia.in',
         'referer': f'https://www.sheinindia.in/p/{product_id}',
         'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
@@ -583,125 +573,10 @@ class SheinScraper:
     def extract_product_id(self, product_url: str) -> Optional[str]:
         """Extract base product ID from URL."""
         return extract_product_id(product_url)
-    
-    def run_check(self) -> int:
-        """
-        Run a full availability check using API.
-        Reads pincodes and URL from database dynamically.
-        Returns the number of new deliverable products found.
-        """
-        # Get configuration from database
-        filtered_url = database.get_filtered_url()
-        pincodes = database.get_pincodes()
-        
-        if not filtered_url:
-            print("[SCRAPER] No URL configured - skipping run")
-            return 0
-        
-        if not pincodes:
-            print("[SCRAPER] No pincodes configured - skipping delivery checks")
-        
-        print("\n" + "="*50)
-        print("STARTING SHEIN AVAILABILITY CHECK (API)")
-        if pincodes:
-            print(f"Checking {len(pincodes)} pincodes: {', '.join(pincodes)}")
-        else:
-            print("No pincodes configured - product discovery only")
-        print("="*50 + "\n")
-        
-        # Fetch products via API
-        products = self.fetch_products_api(filtered_url)
-        
-        if not products:
-            print("[SCRAPER] No products found")
-            database.set_last_check_time()
-            return 0
-        
-        # Filter out already seen products
-        new_products = []
-        for product in products:
-            product_url = product.get('url', '')
-            if product_url and not database.is_seen(product_url, filtered_url):
-                new_products.append(product)
-        
-        print(f"[SCRAPER] {len(new_products)} new products to process (skipping {len(products) - len(new_products)} seen)")
-        
-        if not new_products:
-            print("[SCRAPER] No new products to check")
-            database.set_last_check_time()
-            return 0
-        
-        # If no pincodes, just mark products as seen and notify
-        if not pincodes:
-            for product in new_products:
-                product_url = product.get('url', '')
-                if product_url:
-                    if self.new_product_callback:
-                        try:
-                            self.new_product_callback(product_url)
-                        except Exception as e:
-                            print(f"[SCRAPER] Failed to send notification: {e}")
-                    database.mark_seen(product_url, filtered_url)
-            print(f"[SCRAPER] Marked {len(new_products)} products as seen (no pincode checks)")
-            database.set_last_check_time()
-            return 0
-        
-        # Process each new product
-        total_deliverable = 0
-        for i, product in enumerate(new_products, 1):
-            product_url = product.get('url', '')
-            product_id = self.extract_product_id(product_url)
-            
-            if not product_id:
-                print(f"[SCRAPER] Could not extract product ID from: {product_url}")
-                database.mark_seen(product_url, filtered_url)
-                continue
-            
-            print(f"\n[{i}/{len(new_products)}] Product: {product_id}")
-            
-            # Notify about new product immediately
-            if self.new_product_callback:
-                try:
-                    self.new_product_callback(product_url)
-                    print(f"[SCRAPER] Sent new product notification")
-                except Exception as e:
-                    print(f"[SCRAPER] Failed to send notification: {e}")
-            
-            # Check each pincode
-            for pincode in pincodes:
-                # Skip if recently checked
-                if database.is_recent(product_url, pincode, filtered_url):
-                    print(f"[SCRAPER] Pincode {pincode} recently checked, skipping")
-                    continue
-                
-                is_deliverable = self.check_delivery_via_api(product_id, pincode)
-                
-                if is_deliverable:
-                    total_deliverable += 1
-                    database.save_result(product_url, pincode, filtered_url)
-                    print(f"[SCRAPER] DELIVERY AVAILABLE: {product_url} -> {pincode}")
-                elif is_deliverable is False:
-                    print(f"[SCRAPER] Not deliverable to {pincode}")
-                else:
-                    print(f"[SCRAPER] Could not determine delivery for {pincode}")
-            
-            # Mark product as seen after processing
-            database.mark_seen(product_url, filtered_url)
-        
-        database.set_last_check_time()
-        print(f"\n[SCRAPER] Check complete. {total_deliverable} deliverable matches found.")
-        return total_deliverable
 
 
 # Global scraper instance
 _scraper_instance: Optional[SheinScraper] = None
-_new_product_callback = None
-
-
-def set_new_product_callback(callback):
-    """Set callback function for new product notifications."""
-    global _new_product_callback
-    _new_product_callback = callback
 
 
 def get_scraper() -> SheinScraper:
@@ -710,26 +585,8 @@ def get_scraper() -> SheinScraper:
     
     if _scraper_instance is None:
         _scraper_instance = SheinScraper()
-        if _new_product_callback:
-            _scraper_instance.set_new_product_callback(_new_product_callback)
     
     return _scraper_instance
-
-
-def run_check_new() -> int:
-    """
-    Run a check for new products only.
-    This is the main entry point for automated checks.
-    Returns the number of deliverable products found.
-    """
-    try:
-        scraper = get_scraper()
-        if _new_product_callback:
-            scraper.set_new_product_callback(_new_product_callback)
-        return scraper.run_check()
-    except Exception as e:
-        print(f"[SCRAPER] Critical error: {e}")
-        return 0
 
 
 def cleanup_scraper() -> None:
