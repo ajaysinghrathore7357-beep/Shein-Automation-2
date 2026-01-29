@@ -375,95 +375,81 @@ def fetch_products_api(filtered_url: str, user_cookies: str = None) -> List[Dict
 
 def check_delivery_via_api(product_id: str, pincode: str, user_cookies: str = None) -> Optional[bool]:
     """
-    Check delivery via SHEIN India API using stored auth cookies.
-    Tries common size codes (001-010) until one returns a valid response.
+    Check delivery via SHEIN India API using cURL subprocess.
     Returns True if deliverable, False if not, None if unable to determine.
     """
-    if not user_cookies:
-        print("[API] No auth cookies provided - use /settoken to set them")
-        return None
+    import subprocess
+    import json as json_module
     
-    headers = {
-        'authority': 'www.sheinindia.in',
-        'accept': 'application/json',
-        'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
-        'cookie': user_cookies,
-        'referer': f'https://www.sheinindia.in/p/{product_id}',
-        'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
-        'sec-ch-ua': '"Chromium";v="137", "Not/A)Brand";v="24"',
-        'sec-ch-ua-mobile': '?1',
-        'sec-ch-ua-platform': '"Android"',
-        'sec-fetch-dest': 'empty',
-        'sec-fetch-mode': 'cors',
-        'sec-fetch-site': 'same-origin',
-        'upgrade-insecure-requests': '1',
-        'x-tenant-id': 'SHEIN',
-    }
+    base_cookies = 'V=1; deviceId=R8RkVsXwi4j0zW82Wu8iK; LS=LOGGED_IN; customerType=Existing;'
+    cookies = user_cookies if user_cookies else base_cookies
     
-    # Build list of product codes to try
-    # If product_id is already 12 digits (includes size), try as-is first
-    # Otherwise try appending size codes 001-010
-    if len(product_id) >= 12:
-        base_id = product_id[:9]
-        product_codes = [product_id]
-        product_codes.extend([f"{base_id}{s:03d}" for s in range(1, 11)])
-    else:
-        product_codes = [f"{product_id}{s:03d}" for s in range(1, 11)]
+    url = f"https://www.sheinindia.in/api/edd/checkDeliveryDetails?productCode={product_id}&postalCode={pincode}&quantity=1&IsExchange=false"
+    
+    curl_cmd = [
+        'curl', '-s', '-L', '--compressed',
+        '-H', 'accept: application/json',
+        '-H', f'referer: https://www.sheinindia.in/p/{product_id}',
+        '-H', 'user-agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+        '-H', 'x-tenant-id: SHEIN',
+        '-H', 'sec-ch-ua: "Chromium";v="137", "Not/A)Brand";v="24"',
+        '-H', 'sec-ch-ua-mobile: ?1',
+        '-H', 'sec-ch-ua-platform: "Android"',
+        '-H', f'cookie: {cookies}',
+        '--max-time', '15'
+    ]
     
     proxy = get_proxy()
+    if proxy:
+        proxy_url = proxy.get('http', '') or proxy.get('https', '')
+        if proxy_url:
+            curl_cmd.extend(['--proxy', proxy_url])
     
-    for product_code in product_codes:
-        url = f"https://www.sheinindia.in/api/edd/checkDeliveryDetails?productCode={product_code}&postalCode={pincode}&quantity=1&IsExchange=false"
+    curl_cmd.append(url)
+    
+    try:
+        result = subprocess.run(curl_cmd, capture_output=True, text=True, timeout=20)
+        
+        if result.returncode != 0:
+            return None
+        
+        output = result.stdout.strip()
+        if not output:
+            return None
         
         try:
-            response = requests.get(url, headers=headers, proxies=proxy, timeout=15)
-            
-            if response.status_code == 200:
-                data = response.json()
-                
-                if data:
-                    # SHEIN India API uses 'servicability' field (note spelling)
-                    if 'servicability' in data:
-                        if data['servicability']:
-                            edd = None
-                            if 'productDetails' in data and data['productDetails']:
-                                edd = data['productDetails'][0].get('eddUpper', '')
-                            print(f"[API] Product {product_code} DELIVERABLE to {pincode} (EDD: {edd})")
-                            return True
-                        else:
-                            print(f"[API] Product {product_code} NOT deliverable to {pincode}")
-                            return False
-                    
-                    # Alternative field names
-                    if 'serviceable' in data:
-                        if data['serviceable']:
-                            print(f"[API] Product {product_code} DELIVERABLE to {pincode}")
-                            return True
-                        else:
-                            print(f"[API] Product {product_code} NOT deliverable to {pincode}")
-                            return False
-                    
-                    # Check status code in response body
-                    if 'status' in data and data['status'].get('statusCode') == 0:
-                        if 'productDetails' in data and data['productDetails']:
-                            print(f"[API] Product {product_code} DELIVERABLE to {pincode}")
-                            return True
-                    
-                    print(f"[API] Unexpected response for {product_code}: {str(data)[:200]}")
-                    continue
-            
-            elif response.status_code == 404:
-                continue
+            data = json_module.loads(output)
+        except json_module.JSONDecodeError:
+            if 'Access Denied' in output:
+                return None
+            return None
+        
+        if 'servicability' in data:
+            if data['servicability']:
+                edd = ''
+                if 'productDetails' in data and data['productDetails']:
+                    edd = data['productDetails'][0].get('eddUpper', '')
+                print(f"[DELIVERY] {product_id} -> {pincode}: YES (EDD: {edd})")
+                return True
             else:
-                print(f"[API] HTTP {response.status_code} for {product_code}")
-                continue
-                
-        except Exception as e:
-            print(f"[API] Error for {product_code}: {e}")
-            continue
-    
-    print(f"[API] Could not determine delivery for product {product_id} to pincode {pincode}")
-    return None
+                print(f"[DELIVERY] {product_id} -> {pincode}: NO")
+                return False
+        
+        if 'serviceable' in data:
+            if data['serviceable']:
+                print(f"[DELIVERY] {product_id} -> {pincode}: YES")
+                return True
+            else:
+                print(f"[DELIVERY] {product_id} -> {pincode}: NO")
+                return False
+        
+        return None
+        
+    except subprocess.TimeoutExpired:
+        return None
+    except Exception as e:
+        print(f"[DELIVERY] Error: {e}")
+        return None
 
 
 def check_availability_via_cart(product_id: str, user_cookies: str = None) -> Optional[bool]:

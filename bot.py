@@ -723,17 +723,22 @@ def run_scraper_inline(user_id: str, notification_queue: asyncio.Queue, loop: as
                     continue
                 
                 for pincode in pincodes:
-                    is_new = user_database.save_delivery_result(user_id, product_url, pincode)
-                    if is_new:
-                        total_deliverable += 1
-                        print(f"[SCRAPER] DELIVERABLE: {product_url} -> {pincode}")
-                        
-                        notification = {
-                            "type": "delivery",
-                            "product_url": product_url,
-                            "pincode": pincode
-                        }
-                        loop.call_soon_threadsafe(notification_queue.put_nowait, notification)
+                    is_deliverable = scraper_instance.check_delivery_via_api(product_code, pincode, user_cookies)
+                    
+                    if is_deliverable:
+                        is_new = user_database.save_delivery_result(user_id, product_url, pincode)
+                        if is_new:
+                            total_deliverable += 1
+                            print(f"[SCRAPER] DELIVERABLE: {product_url} -> {pincode}")
+                            
+                            notification = {
+                                "type": "delivery",
+                                "product_url": product_url,
+                                "pincode": pincode
+                            }
+                            loop.call_soon_threadsafe(notification_queue.put_nowait, notification)
+                    else:
+                        print(f"[SCRAPER] NOT deliverable: {product_url} -> {pincode}")
                 
                 user_database.mark_product_seen(user_id, product_url)
                 
