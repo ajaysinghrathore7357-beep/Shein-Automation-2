@@ -649,109 +649,169 @@ async def process_notification_queue(bot, chat_id: int, user_id: str, stop_event
             print(f"[BOT] Error sending instant notification: {e}")
 
 
-def run_scraper_subprocess(user_id: str):
-    """Run scraper in subprocess - called from thread pool."""
-    import subprocess
-    try:
-        result = subprocess.run(
-            ['python', 'run_scraper.py', user_id],
-            capture_output=True,
-            text=True,
-            timeout=120
-        )
-        return result.stdout, result.stderr
-    except subprocess.TimeoutExpired:
-        return '{"error": "timeout"}', ''
-    except Exception as e:
-        return f'{{"error": "{str(e)}"}}', ''
+def run_scraper_inline(user_id: str, notification_queue: asyncio.Queue, loop: asyncio.AbstractEventLoop):
+    """
+    Run scraper inline with real-time notifications.
+    Called from thread pool - sends notifications immediately as products are found.
+    """
+    import scraper
+    
+    urls = user_database.get_user_urls(user_id)
+    pincodes = user_database.get_user_pincodes(user_id)
+    user_cookies = user_database.get_auth_cookies(user_id)
+    
+    if not urls:
+        return {"status": "no_urls", "new_products": 0, "deliverable": 0}
+    
+    print(f"[SCRAPER] Starting check for user {user_id}")
+    print(f"[SCRAPER] URLs: {len(urls)} configured")
+    print(f"[SCRAPER] Pincodes: {', '.join(pincodes) if pincodes else 'None'}")
+    
+    if user_cookies:
+        print(f"[SCRAPER] Using user's auth cookies")
+    
+    scraper_instance = scraper.get_scraper()
+    total_new = 0
+    total_deliverable = 0
+    
+    from scraper import IS_TERMUX, get_indian_proxy
+    can_check_availability = IS_TERMUX or get_indian_proxy() is not None
+    
+    for url_index, filtered_url in enumerate(urls):
+        print(f"[SCRAPER] Processing URL {url_index + 1}/{len(urls)}")
+        
+        try:
+            products_data = scraper_instance.fetch_products_api(filtered_url, user_cookies)
+            
+            if not products_data:
+                print(f"[SCRAPER] No products found from this URL")
+                continue
+            
+            print(f"[SCRAPER] API returned {len(products_data)} products")
+            
+            for product in products_data:
+                product_url = product.get('url', f"https://www.sheinindia.in/p/{product.get('code', '')}")
+                product_code = product.get('code', '')
+                
+                if not product_code:
+                    continue
+                
+                if user_database.is_product_seen(user_id, product_url):
+                    continue
+                
+                total_new += 1
+                print(f"[SCRAPER] NEW: {product_url}")
+                
+                is_available = None
+                if can_check_availability and user_cookies:
+                    is_available = scraper_instance.check_availability_via_cart(product_code, user_cookies)
+                
+                if is_available is False:
+                    print(f"[SCRAPER] Product {product_code} NOT available - skipping")
+                    user_database.mark_product_seen(user_id, product_url)
+                    continue
+                
+                for pincode in pincodes:
+                    is_new = user_database.save_delivery_result(user_id, product_url, pincode)
+                    if is_new:
+                        total_deliverable += 1
+                        print(f"[SCRAPER] DELIVERABLE: {product_url} -> {pincode}")
+                        
+                        notification = {
+                            "type": "delivery",
+                            "product_url": product_url,
+                            "pincode": pincode
+                        }
+                        loop.call_soon_threadsafe(notification_queue.put_nowait, notification)
+                
+                user_database.mark_product_seen(user_id, product_url)
+                
+        except Exception as e:
+            print(f"[SCRAPER] Error processing URL: {e}")
+            continue
+    
+    return {"status": "ok", "new_products": total_new, "deliverable": total_deliverable}
+
+
+async def send_notifications_realtime(bot, chat_id: int, notification_queue: asyncio.Queue, stop_event: asyncio.Event):
+    """Send notifications in real-time as they arrive in the queue."""
+    while not stop_event.is_set():
+        try:
+            notification = await asyncio.wait_for(notification_queue.get(), timeout=0.3)
+            
+            if notification.get("type") == "delivery":
+                message = (
+                    "DELIVERY AVAILABLE!\n\n"
+                    f"PINCODE: {notification['pincode']}\n"
+                    f"LINK: {notification['product_url']}"
+                )
+                await bot.send_message(chat_id=chat_id, text=message)
+                print(f"[BOT] Sent instant notification for {notification['product_url']}")
+                
+        except asyncio.TimeoutError:
+            continue
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            print(f"[BOT] Error sending notification: {e}")
 
 
 async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.DEFAULT_TYPE, silent_if_empty: bool = False):
     """
     Run a product check for a specific user with their isolated data.
-    Fully non-blocking - bot remains responsive during checks.
+    Sends notifications INSTANTLY as products are found.
     """
-    import scraper
-    
     if is_user_check_in_progress(user_id):
         return
     
     set_user_check_in_progress(user_id, True)
     bot = context.bot if context else Bot(token=config.TELEGRAM_BOT_TOKEN)
     
-    user_queue = get_user_queue(user_id)
-    while not user_queue.empty():
-        try:
-            user_queue.get_nowait()
-        except asyncio.QueueEmpty:
-            break
-    
-    loop = asyncio.get_event_loop()
-    user_callback = create_user_callback(user_id, loop)
-    scraper.set_new_product_callback(user_callback)
-    
+    notification_queue = asyncio.Queue()
     stop_event = asyncio.Event()
-    notification_task = asyncio.create_task(process_notification_queue(bot, chat_id, user_id, stop_event))
+    loop = asyncio.get_event_loop()
+    
+    notification_task = asyncio.create_task(
+        send_notifications_realtime(bot, chat_id, notification_queue, stop_event)
+    )
     
     try:
         print(f"\n{'='*50}")
         print(f"[BOT] Check started for user {user_id} at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         print(f"{'='*50}")
         
-        stdout, stderr = await loop.run_in_executor(
+        result = await loop.run_in_executor(
             thread_executor,
-            run_scraper_subprocess,
-            user_id
+            run_scraper_inline,
+            user_id,
+            notification_queue,
+            loop
         )
         
-        if stderr:
-            for line in stderr.strip().split('\n'):
-                if line:
-                    print(line)
-        
-        if stdout:
-            try:
-                result = json.loads(stdout.strip())
-                new_count = result.get('new_products', 0)
-                products = result.get('products', [])
-                
-                for product_url in products:
-                    await user_queue.put(product_url)
-                
-                print(f"[BOT] Scraper found {new_count} new products")
-            except json.JSONDecodeError:
-                print(f"[BOT] Could not parse scraper output: {stdout[:100]}")
-        
+        await asyncio.sleep(0.5)
         stop_event.set()
-        await asyncio.sleep(0.3)
-        notification_task.cancel()
         
-        deliverables = user_database.get_user_new_deliverables(user_id)
+        try:
+            await asyncio.wait_for(notification_task, timeout=1.0)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            notification_task.cancel()
         
-        if deliverables:
-            print(f"[BOT] Found {len(deliverables)} deliverable products for user {user_id}")
-            
-            for product_url, pincode in deliverables:
-                message = (
-                    "DELIVERY AVAILABLE!\n\n"
-                    f"PINCODE: {pincode}\n"
-                    f"LINK: {product_url}"
+        new_count = result.get('new_products', 0)
+        deliverable_count = result.get('deliverable', 0)
+        
+        print(f"[BOT] Check complete: {new_count} new, {deliverable_count} deliverable")
+        
+        if deliverable_count == 0 and not silent_if_empty:
+            stats = user_database.get_user_stats(user_id)
+            await bot.send_message(
+                chat_id=chat_id, 
+                text=(
+                    "Check Complete\n\n"
+                    f"Products seen: {stats['seen_products']}\n"
+                    f"Deliveries found: {stats['total_deliveries']}\n"
+                    "No new matches this time."
                 )
-                await bot.send_message(chat_id=chat_id, text=message)
-                await asyncio.sleep(0.3)
-        else:
-            print(f"[BOT] No deliverable products found for user {user_id}")
-            if not silent_if_empty:
-                stats = user_database.get_user_stats(user_id)
-                await bot.send_message(
-                    chat_id=chat_id, 
-                    text=(
-                        "Check Complete\n\n"
-                        f"Products seen: {stats['seen_products']}\n"
-                        f"Deliveries found: {stats['total_deliveries']}\n"
-                        "No new matches this time."
-                    )
-                )
+            )
         
         user_database.cleanup_user_old_entries(user_id)
         user_database.update_user_last_check(user_id)
@@ -761,6 +821,8 @@ async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.D
         
     except Exception as e:
         print(f"[BOT] Error during check for user {user_id}: {e}")
+        import traceback
+        traceback.print_exc()
         if not silent_if_empty:
             try:
                 await bot.send_message(chat_id=chat_id, text=f"Error during check: {str(e)[:100]}")
@@ -773,7 +835,6 @@ async def run_check_for_user(user_id: str, chat_id: int, context: ContextTypes.D
         except Exception:
             pass
         set_user_check_in_progress(user_id, False)
-        scraper.set_new_product_callback(None)
 
 
 async def post_init(application: Application):
