@@ -893,6 +893,12 @@ def main():
     app.add_handler(CommandHandler("rmurl", rmurl_command))
     app.add_handler(CommandHandler("Rmurl", rmurl_command))
     app.add_handler(CallbackQueryHandler(rmurl_callback, pattern="^rmurl_"))
+    
+    async def debug_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        query = update.callback_query
+        print(f"[BOT] Unknown callback received: {query.data}")
+        await query.answer("Unknown action")
+    app.add_handler(CallbackQueryHandler(debug_callback))
     app.add_handler(CommandHandler("setpin", setpin_command))
     app.add_handler(CommandHandler("rmpin", rmpin_command))
     app.add_handler(CommandHandler("listpin", listpin_command))
