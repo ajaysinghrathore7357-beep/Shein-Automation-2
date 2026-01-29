@@ -3,8 +3,20 @@ Configuration settings for SHEIN Verse Product Monitor Bot.
 
 Settings are now stored in the database for persistence.
 These are fallback defaults only.
+Supports .env file for Termux compatibility.
 """
 import os
+from pathlib import Path
+
+# Load .env file if it exists (for Termux/local development)
+try:
+    from dotenv import load_dotenv
+    env_path = Path('.') / '.env'
+    if env_path.exists():
+        load_dotenv(dotenv_path=env_path)
+        print("[CONFIG] Loaded .env file")
+except ImportError:
+    pass  # python-dotenv not installed, use environment variables directly
 
 # Telegram Bot Configuration
 # Get your bot token from @BotFather on Telegram

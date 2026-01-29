@@ -408,7 +408,7 @@ async def settoken_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def login_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /login command - Start SHEIN OTP login using Playwright."""
+    """Handle /login command - Start SHEIN OTP login via API."""
     if not is_authorized(update):
         return
     
@@ -430,42 +430,29 @@ async def login_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Please enter a valid 10-digit phone number.")
         return
     
-    await update.message.reply_text(f"Requesting OTP for {phone_number}...\nThis may take 30-60 seconds.")
+    await update.message.reply_text(f"Requesting OTP for {phone_number}...")
     
     try:
-        process = await asyncio.create_subprocess_exec(
-            'python', 'run_login.py', 'start', phone_number,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
+        from scraper import api_login_request_otp
+        result = api_login_request_otp(phone_number)
         
-        if stderr:
-            for line in stderr.decode().strip().split('\n'):
-                if line:
-                    print(line)
-        
-        if stdout:
-            result = json.loads(stdout.decode().strip())
-            if result.get("success"):
-                user_login_state[user_id] = {"phone": phone_number, "waiting_otp": True}
-                await update.message.reply_text(
-                    f"OTP sent to {phone_number}!\n\n"
-                    "Enter the OTP code using:\n"
-                    "/otp <code>\n\n"
-                    "Example: /otp 123456"
-                )
-            else:
-                error = result.get("error", "Unknown error")
-                await update.message.reply_text(f"Failed to request OTP: {error}")
+        if result.get("success"):
+            user_login_state[user_id] = {"phone": phone_number, "waiting_otp": True}
+            await update.message.reply_text(
+                f"OTP sent to {phone_number}!\n\n"
+                "Enter the OTP code using:\n"
+                "/otp <code>\n\n"
+                "Example: /otp 123456"
+            )
         else:
-            await update.message.reply_text("Login process failed. Please try again.")
+            error = result.get("error", "Unknown error")
+            await update.message.reply_text(f"Failed to request OTP: {error}")
     except Exception as e:
         await update.message.reply_text(f"Error: {str(e)}")
 
 
 async def otp_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /otp command - Complete SHEIN OTP login using Playwright."""
+    """Handle /otp command - Complete SHEIN OTP login via API."""
     if not is_authorized(update):
         return
     
@@ -498,41 +485,28 @@ async def otp_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Phone number not found. Please start again with /login <phone>")
         return
     
-    await update.message.reply_text("Verifying OTP... This may take 30-60 seconds.")
+    await update.message.reply_text("Verifying OTP...")
     
     try:
-        process = await asyncio.create_subprocess_exec(
-            'python', 'run_login.py', 'complete', phone_number, otp_code,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
+        from scraper import api_login_verify_otp
+        result = api_login_verify_otp(phone_number, otp_code)
         
-        if stderr:
-            for line in stderr.decode().strip().split('\n'):
-                if line:
-                    print(line)
-        
-        if stdout:
-            result = json.loads(stdout.decode().strip())
-            if result.get("success"):
-                user_login_state[user_id] = {"phone": phone_number, "waiting_otp": False, "logged_in": True}
-                
-                cookies = result.get("cookies", "")
-                if cookies:
-                    user_database.set_auth_cookies(user_id, cookies)
-                    print(f"[LOGIN] Saved auth cookies for user {user_id}")
-                
-                await update.message.reply_text(
-                    "Login successful!\n\n"
-                    "Your SHEIN session is saved."
-                )
-            else:
-                error = result.get("error", "Unknown error")
-                await update.message.reply_text(f"OTP verification failed: {error}\n\nTry again with /login <phone>")
-                user_login_state[user_id] = {}
+        if result.get("success"):
+            user_login_state[user_id] = {"phone": phone_number, "waiting_otp": False, "logged_in": True}
+            
+            cookies = result.get("cookies", "")
+            if cookies:
+                user_database.set_auth_cookies(user_id, cookies)
+                print(f"[LOGIN] Saved auth cookies for user {user_id}")
+            
+            await update.message.reply_text(
+                "Login successful!\n\n"
+                "Your SHEIN session is saved."
+            )
         else:
-            await update.message.reply_text("Verification failed. Please try again.")
+            error = result.get("error", "Unknown error")
+            await update.message.reply_text(f"OTP verification failed: {error}\n\nTry again with /login <phone>")
+            user_login_state[user_id] = {}
     except Exception as e:
         await update.message.reply_text(f"Error: {str(e)}")
 

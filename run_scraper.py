@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Subprocess script to run scraper for a user.
-Called from bot.py to isolate Playwright from asyncio event loop.
+Called from bot.py to run product checks.
+API-only, no browser automation.
 """
 import sys
 import json
@@ -45,13 +46,8 @@ def main():
         print(f"[SCRAPER] Processing URL {url_index + 1}/{len(urls)}: {filtered_url[:60]}...", file=sys.stderr)
         
         try:
-            # Use API with proxy instead of browser
-            products_data = scraper_instance.fetch_products_via_api(filtered_url, user_cookies)
-            
-            if not products_data:
-                print(f"[SCRAPER] No products found from API, trying browser...", file=sys.stderr)
-                product_urls = scraper_instance.collect_product_links(filtered_url)
-                products_data = [{'code': scraper_instance.extract_product_id(url) or '', 'url': url} for url in product_urls if url]
+            # Use API with proxy to fetch products
+            products_data = scraper_instance.fetch_products_api(filtered_url, user_cookies)
             
             if not products_data:
                 print(f"[SCRAPER] No products found from this URL", file=sys.stderr)
