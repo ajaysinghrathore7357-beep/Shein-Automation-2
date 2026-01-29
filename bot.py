@@ -229,31 +229,42 @@ async def rmurl_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def rmurl_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle inline button callback for removing URLs."""
     query = update.callback_query
-    await query.answer()
     
-    user_id = str(query.from_user.id)
-    
-    if not user_database.is_authorized_user(user_id):
-        await query.edit_message_text("Not authorized.")
-        return
-    
-    data = query.data
-    
-    if data == "rmurl_cancel":
-        await query.edit_message_text("Cancelled.")
-        return
-    
-    if data.startswith("rmurl_"):
+    try:
+        await query.answer()
+        print(f"[BOT] rmurl_callback triggered: {query.data}")
+        
+        user_id = str(query.from_user.id)
+        
+        if not user_database.is_authorized_user(user_id):
+            await query.edit_message_text("Not authorized.")
+            return
+        
+        data = query.data
+        
+        if data == "rmurl_cancel":
+            await query.edit_message_text("Cancelled.")
+            return
+        
+        if data.startswith("rmurl_"):
+            try:
+                index = int(data.split("_")[1])
+                removed = user_database.remove_user_url(user_id, index)
+                if removed:
+                    removed_short = removed[:60] + "..." if len(removed) > 60 else removed
+                    await query.edit_message_text(f"Removed URL:\n{removed_short}")
+                    print(f"[BOT] Removed URL for user {user_id}: {removed_short}")
+                else:
+                    await query.edit_message_text("URL not found or already removed.")
+            except (ValueError, IndexError) as e:
+                print(f"[BOT] Error in rmurl_callback: {e}")
+                await query.edit_message_text("Error removing URL.")
+    except Exception as e:
+        print(f"[BOT] rmurl_callback exception: {e}")
         try:
-            index = int(data.split("_")[1])
-            removed = user_database.remove_user_url(user_id, index)
-            if removed:
-                removed_short = removed[:60] + "..." if len(removed) > 60 else removed
-                await query.edit_message_text(f"Removed URL:\n{removed_short}")
-            else:
-                await query.edit_message_text("URL not found or already removed.")
-        except (ValueError, IndexError):
-            await query.edit_message_text("Error removing URL.")
+            await query.edit_message_text(f"Error: {str(e)[:50]}")
+        except:
+            pass
 
 
 async def setpin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
