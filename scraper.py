@@ -101,51 +101,49 @@ def extract_product_id(product_url: str) -> Optional[str]:
 
 def api_login_request_otp(phone_number: str) -> Dict[str, Any]:
     """
-    Request OTP via SHEIN API - sends OTP to phone.
+    Request OTP via SHEIN API using cURL - sends OTP to phone.
     Returns dict with 'success', 'error' keys.
     """
+    import subprocess
+    import json as json_module
+    
     try:
         print(f"[LOGIN] Requesting OTP for phone: {phone_number}")
         
-        headers = {
-            'authority': 'www.sheinindia.in',
-            'accept': 'application/json',
-            'content-type': 'application/json',
-            'origin': 'https://www.sheinindia.in',
-            'referer': 'https://www.sheinindia.in/login?referrer=/my-account/',
-            'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
-            'x-tenant-id': 'SHEIN'
-        }
+        curl_cmd = [
+            'curl', '-s', '-L', '--compressed',
+            '-X', 'POST',
+            '-H', 'accept: application/json',
+            '-H', 'content-type: application/json',
+            '-H', 'origin: https://www.sheinindia.in',
+            '-H', 'referer: https://www.sheinindia.in/login?referrer=/my-account/',
+            '-H', 'user-agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+            '-H', 'x-tenant-id: SHEIN',
+            '-d', json_module.dumps({"mobileNumber": phone_number}),
+            '--max-time', '20'
+        ]
         
         proxy = get_proxy()
+        if proxy:
+            proxy_url = proxy.get('http', '') or proxy.get('https', '')
+            if proxy_url:
+                curl_cmd.extend(['--proxy', proxy_url])
         
-        # Step 1: Check if account exists
-        check_resp = requests.post(
-            'https://www.sheinindia.in/api/auth/accountCheck',
-            headers=headers,
-            json={"mobileNumber": phone_number},
-            proxies=proxy,
-            timeout=15
-        )
-        print(f"[LOGIN] Account check response: {check_resp.status_code}")
+        curl_cmd.append('https://www.sheinindia.in/api/auth/generateLoginOTP')
         
-        # Step 2: Request OTP
-        otp_resp = requests.post(
-            'https://www.sheinindia.in/api/auth/generateLoginOTP',
-            headers=headers,
-            json={"mobileNumber": phone_number},
-            proxies=proxy,
-            timeout=15
-        )
-        print(f"[LOGIN] OTP request response: {otp_resp.status_code}")
+        result = subprocess.run(curl_cmd, capture_output=True, text=True, timeout=25)
         
-        if otp_resp.status_code == 200:
+        if result.returncode == 0:
+            output = result.stdout.strip()
+            if 'Access Denied' in output:
+                return {"success": False, "error": "Access denied - try again"}
             print(f"[LOGIN] OTP sent to {phone_number}")
             return {"success": True, "error": None}
         else:
-            error_text = otp_resp.text[:200] if otp_resp.text else "Unknown error"
-            return {"success": False, "error": f"Failed to send OTP: {error_text}"}
+            return {"success": False, "error": "Failed to send OTP request"}
         
+    except subprocess.TimeoutExpired:
+        return {"success": False, "error": "Request timed out"}
     except Exception as e:
         print(f"[LOGIN] Error requesting OTP: {e}")
         return {"success": False, "error": str(e)}
@@ -153,74 +151,96 @@ def api_login_request_otp(phone_number: str) -> Dict[str, Any]:
 
 def api_login_verify_otp(phone_number: str, otp: str) -> Dict[str, Any]:
     """
-    Verify OTP via SHEIN API and return cookies on success.
+    Verify OTP via SHEIN API using cURL and return cookies on success.
     Returns dict with 'success', 'cookies' (string), 'error' keys.
     """
+    import subprocess
+    import json as json_module
+    
     try:
         print(f"[LOGIN] Verifying OTP for {phone_number}")
         
-        session = requests.Session()
-        
-        headers = {
-            'authority': 'www.sheinindia.in',
-            'accept': 'application/json',
-            'content-type': 'application/json',
-            'origin': 'https://www.sheinindia.in',
-            'referer': 'https://www.sheinindia.in/login/otp?referrer=/my-account/',
-            'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
-            'x-tenant-id': 'SHEIN'
-        }
+        curl_cmd = [
+            'curl', '-s', '-L', '--compressed',
+            '-X', 'POST',
+            '-H', 'accept: application/json',
+            '-H', 'content-type: application/json',
+            '-H', 'origin: https://www.sheinindia.in',
+            '-H', 'referer: https://www.sheinindia.in/login/otp?referrer=/my-account/',
+            '-H', 'user-agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+            '-H', 'x-tenant-id: SHEIN',
+            '-d', json_module.dumps({"username": phone_number, "otp": otp}),
+            '-c', '-',  # Output cookies to stdout
+            '-D', '-',  # Output headers to stdout
+            '--max-time', '20'
+        ]
         
         proxy = get_proxy()
+        if proxy:
+            proxy_url = proxy.get('http', '') or proxy.get('https', '')
+            if proxy_url:
+                curl_cmd.extend(['--proxy', proxy_url])
         
-        # Submit login with OTP
-        login_resp = session.post(
-            'https://www.sheinindia.in/api/auth/login',
-            headers=headers,
-            json={"username": phone_number, "otp": otp},
-            proxies=proxy,
-            timeout=15
-        )
-        print(f"[LOGIN] Login response: {login_resp.status_code}")
+        curl_cmd.append('https://www.sheinindia.in/api/auth/login')
         
-        if login_resp.status_code == 200:
-            resp_data = login_resp.json()
-            
-            # Extract auth cookies from session
-            cookies_dict = session.cookies.get_dict()
-            
-            # Also extract from response headers (Set-Cookie)
-            for header in login_resp.headers.get('Set-Cookie', '').split(','):
-                if '=' in header:
-                    parts = header.split(';')[0].strip()
-                    if '=' in parts:
-                        key, val = parts.split('=', 1)
-                        cookies_dict[key.strip()] = val.strip()
-            
-            # Extract tokens from response body if present
-            if 'accessToken' in resp_data:
-                cookies_dict['A'] = resp_data['accessToken']
-            if 'refreshToken' in resp_data:
-                cookies_dict['R'] = resp_data['refreshToken']
-            
-            # Build cookie string for storage
-            cookie_string = "; ".join([f"{k}={v}" for k, v in cookies_dict.items()])
-            
-            print(f"[LOGIN] Login successful! Got {len(cookies_dict)} cookies")
-            
-            return {
-                "success": True,
-                "cookies": cookie_string,
-                "error": None
-            }
-        else:
-            try:
-                error_data = login_resp.json()
-                error_msg = error_data.get('message', error_data.get('error', 'Unknown error'))
-            except:
-                error_msg = login_resp.text[:200] if login_resp.text else "Unknown error"
-            return {"success": False, "cookies": None, "error": f"Login failed: {error_msg}"}
+        result = subprocess.run(curl_cmd, capture_output=True, text=True, timeout=25)
         
+        if result.returncode != 0:
+            return {"success": False, "cookies": None, "error": "Login request failed"}
+        
+        output = result.stdout
+        
+        if 'Access Denied' in output:
+            return {"success": False, "cookies": None, "error": "Access denied - try again"}
+        
+        # Extract JSON from response (after headers)
+        json_start = output.rfind('{')
+        if json_start == -1:
+            return {"success": False, "cookies": None, "error": "Invalid response"}
+        
+        try:
+            resp_data = json_module.loads(output[json_start:])
+        except:
+            return {"success": False, "cookies": None, "error": "Could not parse response"}
+        
+        # Check for error in response
+        if 'error' in resp_data or resp_data.get('statusCode', 0) >= 400:
+            error_msg = resp_data.get('message', resp_data.get('error', 'Login failed'))
+            return {"success": False, "cookies": None, "error": error_msg}
+        
+        # Build cookies from response
+        cookies_dict = {}
+        if 'accessToken' in resp_data:
+            cookies_dict['A'] = resp_data['accessToken']
+        if 'refreshToken' in resp_data:
+            cookies_dict['R'] = resp_data['refreshToken']
+        
+        # Extract cookies from headers
+        for line in output.split('\n'):
+            if line.lower().startswith('set-cookie:'):
+                cookie_part = line.split(':', 1)[1].strip()
+                if '=' in cookie_part:
+                    name_val = cookie_part.split(';')[0]
+                    if '=' in name_val:
+                        name, val = name_val.split('=', 1)
+                        cookies_dict[name.strip()] = val.strip()
+        
+        # Add default cookies
+        cookies_dict['LS'] = 'LOGGED_IN'
+        cookies_dict['customerType'] = 'Existing'
+        
+        cookie_string = "; ".join([f"{k}={v}" for k, v in cookies_dict.items()])
+        
+        print(f"[LOGIN] Login successful! Got {len(cookies_dict)} cookies")
+        
+        return {
+            "success": True,
+            "cookies": cookie_string,
+            "error": None
+        }
+        
+    except subprocess.TimeoutExpired:
+        return {"success": False, "cookies": None, "error": "Request timed out"}
     except Exception as e:
         print(f"[LOGIN] Error verifying OTP: {e}")
         return {"success": False, "cookies": None, "error": str(e)}
@@ -454,106 +474,70 @@ def check_delivery_via_api(product_id: str, pincode: str, user_cookies: str = No
 
 def check_availability_via_cart(product_id: str, user_cookies: str = None) -> Optional[bool]:
     """
-    Check product availability using cart API.
+    Check product availability using cart API via cURL.
     Works on Termux (no proxy) or with Indian proxies.
     Returns True if product can be added to cart, False if not, None if unable to determine.
     """
-    if not user_cookies:
-        print("[CART] No auth cookies provided - use /settoken to set them")
-        return None
+    import subprocess
+    import json as json_module
     
-    headers = {
-        'authority': 'www.sheinindia.in',
-        'accept': 'application/json',
-        'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8',
-        'content-type': 'application/json',
-        'cookie': user_cookies,
-        'origin': 'https://www.sheinindia.in',
-        'referer': f'https://www.sheinindia.in/p/{product_id}',
-        'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
-        'sec-ch-ua': '"Chromium";v="137", "Not/A)Brand";v="24"',
-        'sec-ch-ua-mobile': '?1',
-        'sec-ch-ua-platform': '"Android"',
-        'sec-fetch-dest': 'empty',
-        'sec-fetch-mode': 'cors',
-        'sec-fetch-site': 'same-origin',
-        'x-tenant-id': 'SHEIN',
-    }
+    base_cookies = 'V=1; deviceId=R8RkVsXwi4j0zW82Wu8iK; LS=LOGGED_IN; customerType=Existing;'
+    cookies = user_cookies if user_cookies else base_cookies
     
-    # Get proxy (None on Termux, Indian proxy if configured)
     proxy = get_indian_proxy()
     
     try:
-        # Step 1: Create cart
-        cart_url = 'https://www.sheinindia.in/api/cart/create'
+        # Try to add product to cart directly
+        add_url = f'https://www.sheinindia.in/api/cart/add'
+        add_data = {"productCode": product_id, "quantity": 1}
         
-        # Extract user email from cookies
-        user_email = ''
-        for cookie in user_cookies.split(';'):
-            if 'U=' in cookie or 'uI=' in cookie:
-                user_email = cookie.split('=')[1].strip()
-                break
+        curl_cmd = [
+            'curl', '-s', '-L', '--compressed',
+            '-X', 'POST',
+            '-H', 'accept: application/json',
+            '-H', 'content-type: application/json',
+            '-H', f'cookie: {cookies}',
+            '-H', 'origin: https://www.sheinindia.in',
+            '-H', f'referer: https://www.sheinindia.in/p/{product_id}',
+            '-H', 'user-agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36',
+            '-H', 'x-tenant-id: SHEIN',
+            '-d', json_module.dumps(add_data),
+            '--max-time', '15'
+        ]
         
-        cart_data = {"user": user_email, "accessToken": ""}
-        response = requests.post(cart_url, headers=headers, json=cart_data, proxies=proxy, timeout=15)
+        if proxy:
+            proxy_url = proxy.get('http', '') or proxy.get('https', '')
+            if proxy_url:
+                curl_cmd.extend(['--proxy', proxy_url])
         
-        if response.status_code != 200:
-            if 'Access Denied' in response.text:
-                print(f"[CART] Blocked by Akamai - need Indian IP or Termux")
-                return None
-            print(f"[CART] Failed to create cart: {response.status_code}")
+        curl_cmd.append(add_url)
+        
+        result = subprocess.run(curl_cmd, capture_output=True, text=True, timeout=20)
+        
+        if result.returncode != 0:
             return None
         
-        cart_response = response.json()
-        cart_id = cart_response.get('cartId') or cart_response.get('id')
+        output = result.stdout.strip()
         
-        if not cart_id:
-            # Try to get existing cart from cookies
-            for cookie in user_cookies.split(';'):
-                if 'C=' in cookie:
-                    cart_id = cookie.split('=')[1].strip()
-                    break
-        
-        if not cart_id:
-            print("[CART] No cart ID found")
+        if 'Access Denied' in output:
+            print(f"[CART] Blocked - need Indian IP or Termux")
             return None
         
-        print(f"[CART] Using cart: {cart_id}")
+        try:
+            resp_data = json_module.loads(output)
+            if resp_data.get('success') or 'cartId' in resp_data:
+                print(f"[CART] Product {product_id} CAN be added")
+                return True
+            if 'outOfStock' in str(resp_data) or 'sold out' in str(resp_data).lower():
+                print(f"[CART] Product {product_id} OUT OF STOCK")
+                return False
+        except:
+            pass
         
-        # Step 2: Try to add product to cart
-        if len(product_id) >= 12:
-            base_id = product_id[:9]
-            product_codes = [product_id]
-            product_codes.extend([f"{base_id}{s:03d}" for s in range(1, 11)])
-        else:
-            product_codes = [f"{product_id}{s:03d}" for s in range(1, 11)]
-        
-        for product_code in product_codes:
-            add_url = f'https://www.sheinindia.in/api/cart/{cart_id}/product/{product_code}/add'
-            add_data = {"quantity": 1}
-            
-            response = requests.post(add_url, headers=headers, json=add_data, proxies=proxy, timeout=15)
-            
-            if response.status_code == 200:
-                resp_data = response.json()
-                if resp_data.get('success') or 'cartId' in resp_data:
-                    print(f"[CART] Product {product_code} CAN be added to cart")
-                    return True
-            elif response.status_code == 400:
-                # Check error message
-                try:
-                    error_data = response.json()
-                    if 'outOfStock' in str(error_data) or 'sold out' in str(error_data).lower():
-                        print(f"[CART] Product {product_code} is OUT OF STOCK")
-                        return False
-                except:
-                    pass
-            
-            continue
-        
-        print(f"[CART] Could not determine availability for {product_id}")
         return None
         
+    except subprocess.TimeoutExpired:
+        return None
     except Exception as e:
         print(f"[CART] Error: {e}")
         return None
