@@ -258,23 +258,30 @@ def fetch_products_api(filtered_url: str, user_cookies: str = None) -> List[Dict
         query_params = urllib.parse.parse_qs(parsed.query)
         facets = query_params.get('facets', [''])[0]
         
+        default_facets = 'genderfilter:Men:verticalsizegroupformat:S:verticalsizegroupformat:M:verticalsizegroupformat:L:verticalsizegroupformat:28:verticalsizegroupformat:30'
+        
+        if not facets:
+            facets = default_facets
+        
         params = {
             'fields': 'SITE',
             'currentPage': '0',
             'pageSize': '60',
             'format': 'json',
             'gridColumns': '2',
+            'segmentIds': '15,8,19',
             'customerType': 'Existing',
             'includeUnratedProducts': 'false',
             'advfilter': 'true',
             'platform': 'Desktop',
+            'showAdsOnNextPage': 'false',
+            'is_ads_enable_plp': 'true',
             'displayRatings': 'true',
-            'store': 'shein'
+            'customertype': 'Existing',
+            'store': 'shein',
+            'facets': facets,
+            'query': f':relevance:{facets}'
         }
-        
-        if facets:
-            params['facets'] = facets
-            params['query'] = f':relevance:{facets}'
         
         query_string = urllib.parse.urlencode(params)
         api_url = f"https://www.sheinindia.in/api/category/{category_code}?{query_string}"
