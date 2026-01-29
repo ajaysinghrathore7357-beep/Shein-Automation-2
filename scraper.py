@@ -470,7 +470,7 @@ def check_availability_via_cart(product_id: str, user_cookies: str = None) -> Op
         
         # Extract user email from cookies
         user_email = ''
-        for cookie in auth_cookies.split(';'):
+        for cookie in user_cookies.split(';'):
             if 'U=' in cookie or 'uI=' in cookie:
                 user_email = cookie.split('=')[1].strip()
                 break
@@ -490,7 +490,7 @@ def check_availability_via_cart(product_id: str, user_cookies: str = None) -> Op
         
         if not cart_id:
             # Try to get existing cart from cookies
-            for cookie in auth_cookies.split(';'):
+            for cookie in user_cookies.split(';'):
                 if 'C=' in cookie:
                     cart_id = cookie.split('=')[1].strip()
                     break
@@ -577,6 +577,7 @@ class SheinScraper:
 
 # Global scraper instance
 _scraper_instance: Optional[SheinScraper] = None
+_new_product_callback = None
 
 
 def get_scraper() -> SheinScraper:
@@ -589,7 +590,16 @@ def get_scraper() -> SheinScraper:
     return _scraper_instance
 
 
+def set_new_product_callback(callback):
+    """Set the global callback for new products."""
+    global _new_product_callback
+    _new_product_callback = callback
+    scraper = get_scraper()
+    scraper.new_product_callback = callback
+
+
 def cleanup_scraper() -> None:
     """Clean up the global scraper instance."""
-    global _scraper_instance
+    global _scraper_instance, _new_product_callback
     _scraper_instance = None
+    _new_product_callback = None

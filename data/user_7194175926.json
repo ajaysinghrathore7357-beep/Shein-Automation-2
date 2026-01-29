@@ -135,7 +135,8 @@
     "https://www.sheinindia.in/p/443384775003",
     "https://www.sheinindia.in/p/443384369014",
     "https://www.sheinindia.in/p/443328212006",
-    "https://www.sheinindia.in/p/443329741001"
+    "https://www.sheinindia.in/p/443329741001",
+    "https://www.sheinindia.in/p/443383192014"
   ],
   "deliveries": [
     {
@@ -451,6 +452,13 @@
       "pincode": "335704",
       "first_found": "2026-01-29T13:03:18.324697",
       "last_checked": "2026-01-29T13:03:18.324705",
+      "notified": false
+    },
+    {
+      "product_url": "https://www.sheinindia.in/p/443383192014",
+      "pincode": "335704",
+      "first_found": "2026-01-29T13:20:01.370172",
+      "last_checked": "2026-01-29T13:20:01.370184",
       "notified": false
     }
   ],
